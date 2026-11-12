@@ -10,7 +10,7 @@ export type ReminderKind = 'unset' | 'none' | 'onTime' | 'hour' | 'day'
 
 export type BoardLane = 'todo' | 'doing' | 'done'
 
-export type AccountType = 'cash' | 'bank' | 'credit' | 'ewallet'
+export type AccountType = 'cash' | 'bank' | 'ewallet' | 'credit' | 'borrow' | 'loan' | 'debt'
 
 export type CategoryKind = 'expense' | 'income' | 'todo'
 
@@ -66,6 +66,8 @@ export interface Task {
   id: string
   title: string
   categoryId: string
+  /** Custom emoji picked in the task editor; falls back to the category icon. */
+  icon?: string
   priority: Priority | null
   dueDate: string | null
   dueTime: string | null

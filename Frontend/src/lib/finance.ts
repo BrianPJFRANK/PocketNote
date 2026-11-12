@@ -1,8 +1,12 @@
 import type { Account, AccountType, Transaction } from '../domain/types.ts'
 import { roundMoney } from './money.ts'
 
+export function isLiability(type: AccountType): boolean {
+  return type === 'credit' || type === 'borrow' || type === 'loan' || type === 'debt'
+}
+
 export function isAsset(type: AccountType): boolean {
-  return type !== 'credit'
+  return !isLiability(type)
 }
 
 export function accountBalance(account: Account, transactions: Transaction[]): number {
@@ -10,12 +14,12 @@ export function accountBalance(account: Account, transactions: Transaction[]): n
   for (const tx of transactions) {
     if (tx.type === 'refund' || tx.refunded) continue
     if (tx.type === 'expense' && tx.accountId === account.id) {
-      amount += account.type === 'credit' ? tx.amount : -tx.amount
+      amount += isLiability(account.type) ? tx.amount : -tx.amount
     } else if (tx.type === 'income' && tx.accountId === account.id) {
       amount += tx.amount
     } else if (tx.type === 'transfer') {
-      if (tx.accountId === account.id) amount += account.type === 'credit' ? tx.amount : -tx.amount
-      if (tx.toAccountId === account.id) amount += account.type === 'credit' ? -tx.amount : tx.amount
+      if (tx.accountId === account.id) amount += isLiability(account.type) ? tx.amount : -tx.amount
+      if (tx.toAccountId === account.id) amount += isLiability(account.type) ? -tx.amount : tx.amount
     }
   }
   return roundMoney(amount)
@@ -26,7 +30,7 @@ export function netPosition(accounts: Account[], transactions: Transaction[]): {
   let liabilities = 0
   for (const account of accounts) {
     const balance = accountBalance(account, transactions)
-    if (account.type === 'credit') liabilities += balance
+    if (isLiability(account.type)) liabilities += balance
     else assets += balance
   }
   return { assets: roundMoney(assets), liabilities: roundMoney(liabilities), net: roundMoney(assets - liabilities) }

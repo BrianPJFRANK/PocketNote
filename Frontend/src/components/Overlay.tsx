@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, type PointerEvent as Reac
 import { createPortal } from 'react-dom'
 import { OverlayContext } from '../overlay.ts'
 import { Icon } from './Icon.tsx'
+import { Mascot, type MascotPose } from './Mascot.tsx'
 import cannotFind from '../assets/general_components/cannotFind.png'
 
 const SheetSlideContext = createContext<(() => void) | null>(null)
@@ -10,7 +11,7 @@ export function useSheetSlideClose(): (() => void) | null {
   return useContext(SheetSlideContext)
 }
 
-export function BottomSheet({ open, onClose, closeLabel, children, dragHandle = false, onDragClose }: { open: boolean; onClose: () => void; closeLabel: string; children: ReactNode; dragHandle?: boolean; onDragClose?: () => boolean }) {
+export function BottomSheet({ open, onClose, closeLabel, children, dragHandle = false, onDragClose, size }: { open: boolean; onClose: () => void; closeLabel: string; children: ReactNode; dragHandle?: boolean; onDragClose?: () => boolean; size?: 'half' }) {
   const root = useContext(OverlayContext)
   const panelRef = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<number | null>(null)
@@ -107,7 +108,7 @@ export function BottomSheet({ open, onClose, closeLabel, children, dragHandle = 
     <SheetSlideContext.Provider value={requestSlideClose}>
       <div className="sheet" role="dialog">
         <button type="button" className="sheet-backdrop" aria-label={closeLabel} onClick={onClose} />
-        <div className="sheet-panel" ref={panelRef}>
+        <div className={size === 'half' ? 'sheet-panel half' : 'sheet-panel'} ref={panelRef}>
           {dragHandle ? (
             <div className="sheet-grab" onPointerDown={onGrabDown} onPointerMove={onGrabMove} onPointerUp={onGrabUp} onPointerCancel={onGrabUp}>
               <span />
@@ -172,10 +173,10 @@ export function Dialog({
   )
 }
 
-export function EmptyState({ text, compact = false }: { text: string; compact?: boolean }) {
+export function EmptyState({ text, compact = false, pose }: { text: string; compact?: boolean; pose?: MascotPose }) {
   return (
     <div className={compact ? 'empty compact' : 'empty'}>
-      <img className="empty-art" src={cannotFind} alt="" />
+      {pose ? <Mascot pose={pose} size="lg" /> : <img className="empty-art" src={cannotFind} alt="" />}
       <p>{text}</p>
     </div>
   )
@@ -185,12 +186,12 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
   return <input className="search" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
 }
 
-export function PopMenu({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
+export function PopMenu({ open, onClose, label, children, align = 'right' }: { open: boolean; onClose: () => void; label: string; children: ReactNode; align?: 'left' | 'right' }) {
   if (!open) return null
   return (
     <>
       <button type="button" className="menu-backdrop" aria-label={label} onClick={onClose} />
-      <div className="menu-pop" role="menu">
+      <div className={align === 'left' ? 'menu-pop left' : 'menu-pop'} role="menu">
         {children}
       </div>
     </>

@@ -36,11 +36,15 @@ function artwork(id: string): string | undefined {
   return Object.entries(images).find(([path]) => path.replaceAll('\\', '/').endsWith(`/${name}`))?.[1]
 }
 
-export function CategoryIcon({ id, emoji, size = 28, fit = false }: { id: string; emoji: string; size?: number; fit?: boolean }) {
+export function CategoryIcon({ id, emoji, size = 28, fit = false, tint }: { id: string; emoji: string; size?: number; fit?: boolean; tint?: string }) {
   const src = artwork(id)
-  const color = categoryTint(id)
+  const color = tint ?? categoryTint(id)
+  const swatch = color && color !== 'transparent'
   return (
-    <span className={color ? 'cat-ico cat-swatch' : 'cat-ico'} style={{ ...(fit ? {} : { width: size, height: size }), ...(color ? { background: color } : {}) }}>
+    <span
+      className={swatch ? 'cat-ico cat-swatch' : 'cat-ico'}
+      style={{ ...(fit ? {} : { width: size, height: size }), ...(swatch ? { background: color } : {}), ...(color === 'transparent' ? { background: 'transparent' } : {}) }}
+    >
       {src ? <img src={src} alt="" /> : <span style={fit ? undefined : { fontSize: Math.round(size * 0.62) }}>{emoji}</span>}
     </span>
   )

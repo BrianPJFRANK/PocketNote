@@ -13,12 +13,14 @@ import expenseArt from '../../assets/txn_categories/txn_expense.png'
 import incomeArt from '../../assets/txn_categories/txn_income.png'
 import transferArt from '../../assets/txn_categories/txn_transaction.png'
 import { formatMonthDay, isoDate, parseISODate, todayISO } from '../../lib/date.ts'
+import { isLiability } from '../../lib/finance.ts'
+import { inPeriod } from '../../lib/period.ts'
 import { displayName } from '../../lib/label.ts'
 import { formatPlain, groupAmount } from '../../lib/money.ts'
 import { useStore } from '../../store/useStore.ts'
 
 const symbols: Record<Op, string> = { '+': '+', '-': '−', '*': '×', '/': '÷' }
-const accountOrder: AccountType[] = ['cash', 'bank', 'credit', 'ewallet']
+const accountOrder: AccountType[] = ['cash', 'bank', 'ewallet', 'credit', 'borrow', 'loan', 'debt']
 const typeArt = { expense: expenseArt, income: incomeArt, transfer: transferArt } as const
 const lastAccountKey = 'pocketnote-last-account'
 
@@ -39,7 +41,7 @@ function writeLastAccount(id: string) {
 }
 
 function preferredAccountId(list: Account[], kind: Transaction['type'], remembered: string | null): string | null {
-  const usable = list.filter((item) => kind !== 'income' || item.type !== 'credit')
+  const usable = list.filter((item) => kind !== 'income' || !isLiability(item.type))
   if (remembered && usable.some((item) => item.id === remembered)) return remembered
   return usable[0]?.id ?? null
 }
@@ -54,6 +56,8 @@ export function TxnPage() {
   const transactions = useStore((state) => state.transactions)
   const accounts = useStore((state) => state.accounts)
   const categories = useStore((state) => state.categories)
+  const period = useStore((state) => state.period)
+  const setPeriod = useStore((state) => state.setPeriod)
   const addTransaction = useStore((state) => state.addTransaction)
   const updateTransaction = useStore((state) => state.updateTransaction)
   const deleteTransaction = useStore((state) => state.deleteTransaction)
@@ -85,7 +89,7 @@ export function TxnPage() {
   const amountRowRef = useRef<HTMLDivElement>(null)
   const account = accounts.find((item) => item.id === accountId)
   const other = accounts.find((item) => item.id === toAccountId)
-  const accountChoices = accounts.filter((item) => type !== 'income' || item.type !== 'credit')
+  const accountChoices = accounts.filter((item) => type !== 'income' || !isLiability(item.type))
   const initialCategoryId = useRef(categoryId)
   const dirty = amount.entry !== '' || amount.acc != null || categoryId !== initialCategoryId.current || accountId !== initialAccountId.current || !!toAccountId || note.trim() !== ''
   const title = confirming ? t('ledger.confirmTxn') : existing ? t('ledger.editTxn') : t('ledger.newTxn')
@@ -134,7 +138,7 @@ export function TxnPage() {
     if (!date) missing.push(t('common.date'))
     if ((type === 'expense' || type === 'income') && !categoryId) missing.push(t('common.category'))
     if (type !== 'transfer' && !accountId) missing.push(t('common.account'))
-    if (type === 'income' && account?.type === 'credit') {
+    if (type === 'income' && account && isLiability(account.type)) {
       setError(t('ledger.creditIncome'))
       return
     }
@@ -153,6 +157,10 @@ export function TxnPage() {
     const draft = { type, amount: value, date, categoryId: type === 'transfer' ? null : categoryId, accountId, toAccountId: type === 'transfer' ? toAccountId : null, note }
     if (existing) updateTransaction(existing.id, draft)
     else addTransaction(draft)
+    if (!inPeriod(date, period)) {
+      const month = date.slice(0, 7)
+      setPeriod({ kind: 'month', start: month, end: month })
+    }
     exit()
   }
 
@@ -225,7 +233,7 @@ export function TxnPage() {
           {(['expense', 'income', 'transfer'] as const).map((item) => (
             <button key={item} type="button" className={type === item ? 'on' : ''} onClick={() => {
               setType(item)
-              if (item === 'income' && account?.type === 'credit') setAccountId(accounts.find((entry) => entry.type !== 'credit')?.id ?? null)
+              if (item === 'income' && account && isLiability(account.type)) setAccountId(accounts.find((entry) => !isLiability(entry.type))?.id ?? null)
               if (item !== 'transfer') {
                 const nextKind = item === 'income' ? 'income' : 'expense'
                 const picked = categories.find((entry) => entry.id === categoryId)

@@ -63,7 +63,7 @@ export function CategorySheet({
           onClose()
         }}
       >
-        <SheetHeader title={createOnly ? t('ledger.addCategory') : t('todo.chooseCategory')} closeLabel={t('common.close')} onClose={onClose} />
+        <SheetHeader title={createOnly ? t('ledger.addCategory') : kind === 'todo' ? t('todo.chooseCategory') : t('todo.searchCategory')} closeLabel={t('common.close')} onClose={onClose} />
         <div className="sheet-body">
           {createOnly ? null : <SearchField value={query} onChange={setQuery} placeholder={t('todo.searchCategory')} />}
           {createOnly || creating ? (

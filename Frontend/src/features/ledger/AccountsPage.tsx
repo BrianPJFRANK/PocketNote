@@ -6,10 +6,9 @@ import { ACCOUNT_ICON } from '../../domain/icons.ts'
 import { CategoryIcon } from '../../components/CategoryIcon.tsx'
 import { CategorySheet } from '../../components/CategorySheet.tsx'
 import { MenuButton } from '../../components/Icon.tsx'
-import { BottomSheet, SheetHeader } from '../../components/Overlay.tsx'
-import { Wheel } from '../../components/Wheel.tsx'
+import { BottomSheet, EmptyState, SheetHeader } from '../../components/Overlay.tsx'
 import { Switch } from '../../components/Icon.tsx'
-import { accountBalance, netPosition } from '../../lib/finance.ts'
+import { accountBalance, isLiability, netPosition } from '../../lib/finance.ts'
 import { displayName } from '../../lib/label.ts'
 import { formatHKD, roundMoney } from '../../lib/money.ts'
 import { useFab } from '../../lib/useFab.ts'
@@ -17,7 +16,8 @@ import { accountInUse, useStore } from '../../store/useStore.ts'
 import { useUi } from '../../store/ui.ts'
 import { openTxn } from './shared.tsx'
 
-const types: AccountType[] = ['cash', 'bank', 'credit', 'ewallet']
+const assetTypes: AccountType[] = ['cash', 'bank', 'ewallet']
+const liabilityTypes: AccountType[] = ['credit', 'borrow', 'loan', 'debt']
 
 export function AccountsPage() {
   const { t } = useTranslation()
@@ -33,12 +33,12 @@ export function AccountsPage() {
   const deleteAccount = useStore((state) => state.deleteAccount)
   const saveFixed = useStore((state) => state.saveFixed)
   const deleteFixed = useStore((state) => state.deleteFixed)
-  const [accountDraft, setAccountDraft] = useState<Account | 'new' | null>(null)
+  const [accountDraft, setAccountDraft] = useState<Account | 'asset' | 'liability' | null>(null)
   const [fixedDraft, setFixedDraft] = useState<FixedExpense | 'new' | null>(null)
   useFab(true, () => openTxn(navigate, location))
   const position = netPosition(accounts, transactions)
-  const assets = accounts.filter((item) => item.type !== 'credit')
-  const debts = accounts.filter((item) => item.type === 'credit')
+  const assets = accounts.filter((item) => !isLiability(item.type))
+  const debts = accounts.filter((item) => isLiability(item.type))
 
   return (
     <div className="page">
@@ -47,39 +47,64 @@ export function AccountsPage() {
         <strong className="head-title">{t('nav.accounts')}</strong>
         <span className="icon-spacer" />
       </div>
-      <article className="card stat hero"><span>{t('ledger.netWorth')}</span><strong>{formatHKD(position.net)}</strong></article>
+      <article className={`report-hero net${position.net > 0 ? ' up' : position.net < 0 ? ' down' : ''}`}>
+        <p className="report-card-title">{t('ledger.overview')}</p>
+        <p className="report-hero-kicker">{t('ledger.netWorth')}</p>
+        <p className="report-hero-amount">{formatHKD(position.net)}</p>
+      </article>
       <div className="split">
-        <article className="card stat"><span>{t('ledger.assets')}</span><strong>{formatHKD(position.assets)}</strong></article>
-        <article className="card stat"><span>{t('ledger.liabilities')}</span><strong>{formatHKD(position.liabilities)}</strong></article>
+        <article className="card account-mini">
+          <span>{t('ledger.assets')}</span>
+          <strong className={position.assets < 0 ? 'down' : 'up'}>{formatHKD(position.assets)}</strong>
+        </article>
+        <article className="card account-mini">
+          <span>{t('ledger.liabilities')}</span>
+          <strong className="down">{formatHKD(position.liabilities)}</strong>
+        </article>
       </div>
       <section className="card">
-        <div className="row-btn static"><strong>{t('ledger.assets')}</strong><button type="button" className="text-btn" onClick={() => setAccountDraft('new')}>{t('common.add')}</button></div>
+        <div className="account-card-head">
+          <h3 className="report-card-title">{t('ledger.assets')}</h3>
+          <button type="button" className="account-add" onClick={() => setAccountDraft('asset')}>{t('common.add')}</button>
+        </div>
         {assets.map((item) => (
           <AccountLine key={item.id} account={item} amount={accountBalance(item, transactions)} onClick={() => setAccountDraft(item)} />
         ))}
       </section>
       <section className="card">
-        <div className="row-btn static"><strong>{t('ledger.liabilities')}</strong><button type="button" className="text-btn" onClick={() => setAccountDraft('new')}>{t('common.add')}</button></div>
+        <div className="account-card-head">
+          <h3 className="report-card-title">{t('ledger.liabilities')}</h3>
+          <button type="button" className="account-add" onClick={() => setAccountDraft('liability')}>{t('common.add')}</button>
+        </div>
         {debts.map((item) => (
           <AccountLine key={item.id} account={item} amount={accountBalance(item, transactions)} debt onClick={() => setAccountDraft(item)} />
         ))}
       </section>
       <section className="card">
-        <div className="row-btn static"><strong>{t('ledger.fixed')}</strong><button type="button" className="text-btn" onClick={() => setFixedDraft('new')}>{t('common.add')}</button></div>
+        <div className="account-card-head">
+          <h3 className="report-card-title">{t('ledger.fixed')}</h3>
+          <button type="button" className="account-add" onClick={() => setFixedDraft('new')}>{t('common.add')}</button>
+        </div>
         {fixedExpenses.length ? fixedExpenses.map((item) => {
           const category = categories.find((entry) => entry.id === item.categoryId)
           const account = accounts.find((entry) => entry.id === item.accountId)
+          const meta = [
+            category ? displayName(category, t) : '',
+            account ? displayName(account, t) : '',
+            t('todo.monthlyDay', { day: item.dayOfMonth }),
+            item.addToTodo ? t('ledger.addedTodo') : t('ledger.notAddedTodo'),
+          ].filter(Boolean).join(' · ')
           return (
-            <button key={item.id} type="button" className="budget-line" onClick={() => setFixedDraft(item)}>
-              <CategoryIcon id={category?.id ?? item.categoryId} emoji={category?.icon ?? '✨'} />
-              <span>
+            <button key={item.id} type="button" className="account-line" onClick={() => setFixedDraft(item)}>
+              <CategoryIcon id={category?.id ?? item.categoryId} emoji={category?.icon ?? '✨'} size={48} />
+              <span className="account-line-mid">
                 <strong>{item.name}</strong>
-                <em>{category ? displayName(category, t) : ''} · {account ? displayName(account, t) : ''} · {t('todo.monthlyDay', { day: item.dayOfMonth })} · {item.addToTodo ? t('ledger.addedTodo') : t('ledger.notAddedTodo')}</em>
+                <em>{meta}</em>
               </span>
-              <b>{formatHKD(item.amount)}</b>
+              <b className="account-amt down">{formatHKD(item.amount)}</b>
             </button>
           )
-        }) : <p className="muted">{t('ledger.noneFixed')}</p>}
+        }) : <EmptyState text={t('ledger.noneFixed')} compact />}
       </section>
       <AccountSheet
         draft={accountDraft}
@@ -98,13 +123,40 @@ export function AccountsPage() {
 
 function AccountLine({ account, amount, debt = false, onClick }: { account: Account; amount: number; debt?: boolean; onClick: () => void }) {
   const { t } = useTranslation()
+  const typeLabel: Record<AccountType, string> = {
+    cash: t('ledger.typeCash'),
+    bank: t('ledger.typeBank'),
+    ewallet: t('ledger.typeWallet'),
+    credit: t('ledger.typeCredit'),
+    borrow: t('ledger.typeBorrow'),
+    loan: t('ledger.typeLoan'),
+    debt: t('ledger.typeDebt'),
+  }
+  const title = displayName(account, t)
+  const meta = debt ? t('ledger.debt') : title === typeLabel[account.type] ? '' : typeLabel[account.type]
+  const tone = debt || amount < 0 ? 'down' : 'up'
   return (
-    <button type="button" className="budget-line" onClick={onClick}>
-      <CategoryIcon id={`acc.${account.type}`} emoji={ACCOUNT_ICON[account.type]} />
-      <span><strong>{displayName(account, t)}</strong>{debt ? <em>{t('ledger.debt')}</em> : null}</span>
-      <b>{formatHKD(amount)}</b>
+    <button type="button" className="account-line" onClick={onClick}>
+      <CategoryIcon id={`acc.${account.type}`} emoji={ACCOUNT_ICON[account.type]} size={48} />
+      <span className="account-line-mid">
+        <strong>{title}</strong>
+        {meta ? <em>{meta}</em> : null}
+      </span>
+      <b className={`account-amt ${tone}`}>{formatHKD(amount)}</b>
     </button>
   )
+}
+
+function typeLabels(t: (key: string) => string): Record<AccountType, string> {
+  return {
+    cash: t('ledger.typeCash'),
+    bank: t('ledger.typeBank'),
+    ewallet: t('ledger.typeWallet'),
+    credit: t('ledger.typeCredit'),
+    borrow: t('ledger.typeBorrow'),
+    loan: t('ledger.typeLoan'),
+    debt: t('ledger.typeDebt'),
+  }
 }
 
 function AccountSheet({
@@ -114,31 +166,36 @@ function AccountSheet({
   onSave,
   onDelete,
 }: {
-  draft: Account | 'new' | null
+  draft: Account | 'asset' | 'liability' | null
   onClose: () => void
   used: (id: string) => boolean
   onSave: (type: AccountType, name: string, initial: number, id?: string) => void
   onDelete: (id: string) => void
 }) {
   const { t } = useTranslation()
-  const existing = draft && draft !== 'new' ? draft : null
+  const existing = draft && draft !== 'asset' && draft !== 'liability' ? draft : null
+  const side: 'asset' | 'liability' = existing
+    ? (isLiability(existing.type) ? 'liability' : 'asset')
+    : draft === 'liability' ? 'liability' : 'asset'
+  const choices = side === 'liability' ? liabilityTypes : assetTypes
   const blocked = existing ? used(existing.id) : false
-  const label: Record<AccountType, string> = { cash: t('ledger.typeCash'), bank: t('ledger.typeBank'), credit: t('ledger.typeCredit'), ewallet: t('ledger.typeWallet') }
+  const title = existing ? t('ledger.editAccount') : side === 'liability' ? t('ledger.newLiability') : t('ledger.newAsset')
   return (
     <BottomSheet
       open={!!draft}
       onClose={onClose}
       closeLabel={t('common.close')}
     >
-      <SheetHeader title={existing ? t('ledger.editAccount') : t('ledger.newAccount')} onClose={onClose} closeLabel={t('common.close')} />
+      <SheetHeader title={title} onClose={onClose} closeLabel={t('common.close')} />
       {draft ? (
         <AccountForm
-          key={existing?.id ?? 'new'}
-          type={existing?.type ?? 'cash'}
+          key={existing?.id ?? side}
+          type={existing?.type ?? (side === 'liability' ? 'credit' : 'cash')}
+          choices={choices}
           lockedType={!!existing}
           name={existing ? displayName(existing, t) : ''}
           initial={existing ? String(existing.initialAmount) : '0'}
-          label={label}
+          label={typeLabels(t)}
           blocked={blocked}
           onSubmit={(nextType, nextName, nextInitial) => {
             onSave(nextType, nextName, nextInitial, existing?.id)
@@ -153,6 +210,7 @@ function AccountSheet({
 
 function AccountForm({
   type,
+  choices,
   lockedType,
   name,
   initial,
@@ -162,6 +220,7 @@ function AccountForm({
   onDelete,
 }: {
   type: AccountType
+  choices: AccountType[]
   lockedType: boolean
   name: string
   initial: string
@@ -176,14 +235,17 @@ function AccountForm({
   const [localInitial, setLocalInitial] = useState(initial)
   return (
     <div className="sheet-body stack">
-      <div className="seg">
-        {types.map((item) => (
-          <button key={item} type="button" className={localType === item ? 'on' : ''} disabled={lockedType} onClick={() => setLocalType(item)}>{label[item]}</button>
+      <div className="account-types">
+        {choices.map((item) => (
+          <button key={item} type="button" className={localType === item ? 'on' : ''} disabled={lockedType} onClick={() => setLocalType(item)}>
+            <CategoryIcon id={`acc.${item}`} emoji={ACCOUNT_ICON[item]} size={40} />
+            <span>{label[item]}</span>
+          </button>
         ))}
       </div>
       <input className="field" value={localName} placeholder={t('common.name')} onChange={(event) => setLocalName(event.target.value)} />
       <label className="stack">
-        <span className="muted">{localType === 'credit' ? t('ledger.debt') : t('ledger.initial')}</span>
+        <span className="muted">{isLiability(localType) ? t('ledger.debt') : t('ledger.initial')}</span>
         <input className="field" inputMode="decimal" value={localInitial} onChange={(event) => setLocalInitial(event.target.value)} />
       </label>
       <button type="button" className="btn primary" disabled={!localName.trim()} onClick={() => onSubmit(localType, localName.trim(), roundMoney(Number(localInitial) || 0))}>{t('common.save')}</button>
@@ -198,7 +260,7 @@ function FixedSheet({ draft, onClose, onSave, onDelete }: { draft: FixedExpense 
   const existing = draft && draft !== 'new' ? draft : null
   return (
     <BottomSheet open={!!draft} onClose={onClose} closeLabel={t('common.close')}>
-      <SheetHeader title={t('ledger.fixed')} onClose={onClose} closeLabel={t('common.close')} />
+      <SheetHeader title={existing ? t('ledger.editFixed') : t('ledger.newFixed')} onClose={onClose} closeLabel={t('common.close')} />
       {draft ? (
         <FixedForm
           key={existing?.id ?? 'new-fixed'}
@@ -235,26 +297,51 @@ function FixedForm({
   const [pickingCategory, setPickingCategory] = useState(false)
   const [error, setError] = useState('')
   const category = categories.find((item) => item.id === categoryId)
-  const days = Array.from({ length: 31 }, (_, index) => String(index + 1))
   return (
     <>
-      <div className="sheet-body stack">
-        <input className="field" value={name} placeholder={t('common.name')} onChange={(event) => setName(event.target.value)} />
-        <input className="field" inputMode="decimal" value={amount} placeholder={t('common.amount')} onChange={(event) => setAmount(event.target.value)} />
-        <button type="button" className="row-btn" onClick={() => setPickingCategory(true)}>
-          <span>{t('common.category')}</span>
-          <em>{category ? displayName(category, t) : t('ledger.chooseCategory')}</em>
-        </button>
-        <label className="stack">
-          <span className="muted">{t('common.account')}</span>
-          <select className="field" value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-            {accounts.map((item) => <option key={item.id} value={item.id}>{displayName(item, t)}</option>)}
-          </select>
+      <div className="sheet-body fixed-form">
+        <label className="fixed-field">
+          <span>{t('common.name')}</span>
+          <input className="field" value={name} placeholder={t('common.name')} onChange={(event) => setName(event.target.value)} />
         </label>
-        <p className="muted">{t('ledger.dayOfMonth')}</p>
-        <Wheel values={days} value={day} label={t('ledger.dayOfMonth')} onChange={setDay} />
-        <div className="row-btn static">
-          <span>{t('ledger.addTodo')}</span>
+        <label className="fixed-field">
+          <span>{t('common.amount')}</span>
+          <span className="fixed-amount">
+            <em>HK$</em>
+            <input inputMode="decimal" value={amount} placeholder="0" onChange={(event) => setAmount(event.target.value)} />
+          </span>
+        </label>
+        <button type="button" className="fixed-pick" onClick={() => setPickingCategory(true)}>
+          <CategoryIcon id={category?.id ?? ''} emoji={category?.icon ?? '✨'} size={40} />
+          <span>
+            <small>{t('common.category')}</small>
+            <strong>{category ? displayName(category, t) : t('ledger.chooseCategory')}</strong>
+          </span>
+        </button>
+        <div className="fixed-field">
+          <span>{t('common.account')}</span>
+          <div className="fixed-accounts">
+            {accounts.map((item) => (
+              <button key={item.id} type="button" className={accountId === item.id ? 'on' : ''} onClick={() => setAccountId(item.id)}>
+                <CategoryIcon id={`acc.${item.type}`} emoji={ACCOUNT_ICON[item.type]} size={28} />
+                <span>{displayName(item, t)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="fixed-field">
+          <span>{t('ledger.dayOfMonth')}</span>
+          <div className="fixed-days">
+            {Array.from({ length: 31 }, (_, index) => String(index + 1)).map((item) => (
+              <button key={item} type="button" className={day === item ? 'on' : ''} onClick={() => setDay(item)}>{item}</button>
+            ))}
+          </div>
+        </div>
+        <div className="fixed-todo">
+          <span>
+            <strong>{t('ledger.addTodo')}</strong>
+            <small>{t('ledger.fixedTodoHint')}</small>
+          </span>
           <Switch on={addToTodo} label={t('ledger.addTodo')} onClick={() => setAddToTodo(!addToTodo)} />
         </div>
         {error ? <p className="error">{error}</p> : null}

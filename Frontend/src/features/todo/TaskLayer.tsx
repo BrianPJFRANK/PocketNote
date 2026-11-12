@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Priority, ReminderKind, RepeatKind, Subtask, Task } from '../../domain/types.ts'
 import { CategoryIcon } from '../../components/CategoryIcon.tsx'
 import { Calendar } from '../../components/Calendar.tsx'
 import { CategorySheet } from '../../components/CategorySheet.tsx'
+import { IconSheet } from '../../components/IconSheet.tsx'
 import { CheckBubble, Icon } from '../../components/Icon.tsx'
 import { Dialog, BottomSheet, SheetHeader } from '../../components/Overlay.tsx'
 import { TimeWheels } from '../../components/Wheel.tsx'
@@ -12,13 +13,35 @@ import { addDays, formatMonthDay, isoDate, parseISODate, todayISO, weekdayLong, 
 import { formatHKD } from '../../lib/money.ts'
 import { displayName } from '../../lib/label.ts'
 import { makeId } from '../../lib/id.ts'
+import { isOverdue } from '../../lib/tasks.ts'
 import { nextSortOrder, useStore } from '../../store/useStore.ts'
+
+type Translate = ReturnType<typeof useTranslation>['t']
 
 function dueText(date: string | null, today: string, locale: string, unset: string, todayWord: string, tomorrowWord: string): string {
   if (!date) return unset
   if (date === today) return todayWord
   if (date === isoDate(addDays(parseISODate(today), 1))) return tomorrowWord
   return formatMonthDay(parseISODate(date), locale)
+}
+
+function repeatText(task: Task, locale: string, t: Translate): string | null {
+  if (!task.repeat || !task.dueDate) return null
+  const date = parseISODate(task.dueDate)
+  if (task.repeat === 'daily') return t('todo.repeatDaily')
+  if (task.repeat === 'weekly') {
+    const day = locale.startsWith('en') ? weekdayLong(date, locale) : weekdayNarrow(date, locale)
+    return t('todo.repeatWeekly', { day })
+  }
+  return t('todo.repeatMonthly', { day: Number(task.dueDate.slice(8, 10)) })
+}
+
+function reminderText(task: Task, t: Translate): string {
+  if (!task.dueDate) return t('common.unset')
+  if (task.reminder === 'none') return t('todo.remindNone')
+  if (task.reminder === 'hour') return t('todo.remindHour')
+  if (task.reminder === 'day') return t('todo.remindDay')
+  return t('todo.remindOnTime')
 }
 
 export function TaskCard({
@@ -41,23 +64,34 @@ export function TaskCard({
   const category = categories.find((item) => item.id === task.categoryId)
   const doneCount = task.subtasks.filter((item) => item.done).length
   const today = todayISO()
-  const meta: string[] = []
-  if (task.subtasks.length) meta.push(`${doneCount}/${task.subtasks.length}`)
-  if (showDate && task.dueDate) meta.push(dueText(task.dueDate, today, i18n.language, '', '', '') || formatMonthDay(parseISODate(task.dueDate), i18n.language))
-  if (task.dueTime) meta.push(task.dueTime)
+  const overdue = isOverdue(task, today)
+  const repeatLabel = repeatText(task, i18n.language, t)
+  const remindOn = !!task.dueDate && task.reminder !== 'unset' && task.reminder !== 'none'
+  const subPct = task.subtasks.length ? Math.round((doneCount / task.subtasks.length) * 100) : 0
 
   return (
     <article className="task" data-priority={task.priority ?? 'none'} onClick={onPick ?? onOpen}>
       {onPick ? <span className={picked ? 'tick on' : 'tick'}>{picked ? <Icon name="check" size={14} /> : null}</span> : null}
-      <CategoryIcon id={category?.id ?? 'todo.other'} emoji={category?.icon ?? '📌'} />
+      <CategoryIcon id={category?.id ?? 'todo.other'} emoji={task.icon ?? category?.icon ?? '📌'} size={40} tint="transparent" />
       <div className="task-copy">
-        {meta.length ? (
-          <div className="task-top">
-            {task.subtasks.length ? <span className="pill">{doneCount}/{task.subtasks.length}</span> : null}
-            <span>{meta.filter((_, index) => !(task.subtasks.length && index === 0)).join(' · ')}</span>
-          </div>
-        ) : null}
-        <strong className={task.done ? 'done-title' : ''}>{task.title}</strong>
+        <div className="task-badges">
+          {task.subtasks.length ? (
+            <span className="badge">
+              <span className="mini-bar"><i style={{ width: `${subPct}%` }} /></span>
+              {doneCount}/{task.subtasks.length}
+            </span>
+          ) : null}
+          {showDate && task.dueDate ? (
+            <span className={overdue ? 'badge overdue' : task.dueDate === today ? 'badge today' : 'badge'}>
+              {dueText(task.dueDate, today, i18n.language, '', t('common.today'), t('common.tomorrow'))}
+            </span>
+          ) : null}
+          {task.dueTime ? <span className="badge">{task.dueTime}</span> : null}
+          {repeatLabel ? <span className="badge">🔁 {repeatLabel}</span> : null}
+          {remindOn ? <span className="badge">🔔</span> : null}
+          {task.tags.length ? <span className="badge"># {task.tags.length}</span> : null}
+        </div>
+        <strong className={task.done ? 'task-title done-title' : 'task-title'}>{task.title}</strong>
       </div>
       <CheckBubble on={task.done} label={t('common.done')} onClick={onToggle} />
     </article>
@@ -105,22 +139,26 @@ function TaskEditor({ task, onClose }: { task: Task | null; onClose: () => void 
   const fallback = categories.find((item) => item.id === 'todo.other') ?? categories.find((item) => item.kind === (fixed ? 'expense' : 'todo'))
   const [title, setTitle] = useState(task?.title ?? '')
   const [categoryId, setCategoryId] = useState(task?.categoryId ?? fallback?.id ?? '')
-  const [priority, setPriority] = useState<Priority | null>(task?.priority ?? null)
-  const [dueDate, setDueDate] = useState<string | null>(task?.dueDate ?? null)
+  const [priority, setPriority] = useState<Priority | null>(task?.priority ?? 'low')
+  const [dueDate, setDueDate] = useState<string | null>(task?.dueDate ?? isoDate(addDays(parseISODate(todayISO()), 1)))
   const [dueTime, setDueTime] = useState<string | null>(task?.dueTime ?? null)
   const [repeat, setRepeat] = useState<RepeatKind | null>(task?.repeat ?? null)
   const [reminder, setReminder] = useState<ReminderKind>(task?.reminder ?? 'unset')
   const [tags, setTags] = useState<string[]>(task?.tags ?? [])
   const [subtasks, setSubtasks] = useState<Subtask[]>(task?.subtasks ?? [])
   const [note, setNote] = useState(task?.note ?? '')
-  const [sheet, setSheet] = useState<'category' | 'date' | 'repeat' | 'time' | 'reminder' | null>(null)
+  const [sheet, setSheet] = useState<'category' | 'date' | 'repeat' | 'time' | 'reminder' | 'icon' | 'tag' | null>(null)
   const [addingSub, setAddingSub] = useState(false)
   const [sub, setSub] = useState('')
   const [editingSub, setEditingSub] = useState<string | null>(null)
-  const [tagDraft, setTagDraft] = useState('')
-  const [addingTag, setAddingTag] = useState(false)
   const today = todayISO()
   const category = categories.find((item) => item.id === categoryId)
+  const [iconEmoji, setIconEmoji] = useState(task?.icon ?? category?.icon ?? '📌')
+  const allTags = useMemo(
+    () => ['work', 'fitness', 'study', 'travel', 'cleaning', 'sleep', 'hobby', 'shopping'].map((item) => t(`cat.tag${item.charAt(0).toUpperCase()}${item.slice(1)}` as never)),
+    [t],
+  )
+  const customTags = useMemo(() => [...new Set(tasks.flatMap((item) => item.tags))].filter((item) => !allTags.includes(item)), [tasks, allTags])
 
   useEffect(() => {
     document.getElementById('task-title')?.focus()
@@ -134,6 +172,7 @@ function TaskEditor({ task, onClose }: { task: Task | null; onClose: () => void 
       id,
       title: cleaned.slice(0, 50),
       categoryId,
+      icon: iconEmoji,
       priority,
       dueDate,
       dueTime,
@@ -189,61 +228,46 @@ function TaskEditor({ task, onClose }: { task: Task | null; onClose: () => void 
         }
       />
       <div className="sheet-body editor">
-        <button type="button" className="cat-launch" onClick={() => setSheet('category')}>
-          <CategoryIcon id={category?.id ?? categoryId} emoji={category?.icon ?? '📌'} size={36} />
+        <button type="button" className="cat-launch transparent" onClick={() => setSheet('icon')}>
+          <CategoryIcon id={category?.id ?? categoryId} emoji={iconEmoji} size={56} tint="transparent" />
         </button>
         <input id="task-title" className="title-input" maxLength={50} value={title} placeholder={t('todo.newTask')} onChange={(event) => setTitle(event.target.value)} />
         <div className="prios">
           {(['high', 'medium', 'low'] as Priority[]).map((item) => (
-            <button key={item} type="button" className={priority === item ? `prio ${item} on` : `prio ${item}`} aria-label={t(`priority.${item}`)} onClick={() => setPriority(priority === item ? null : item)} />
+            <button key={item} type="button" className={priority === item ? `prio-item on` : 'prio-item'} onClick={() => setPriority(priority === item ? null : item)}>
+              <span className={priority === item ? `prio ${item} on` : `prio ${item}`} />
+              {t(`priority.${item}`)}
+            </button>
           ))}
         </div>
         <div className="card">
           <button type="button" className="row-btn" onClick={() => setSheet('date')}>
-            <span>{repeat && dueDate ? t('todo.next') : t('common.date')}</span>
+            <span className="row-label"><i className="row-ico">📅</i>{repeat && dueDate ? t('todo.next') : t('common.date')}</span>
             <em>{repeat && dueDate ? formatMonthDay(parseISODate(dueDate), i18n.language) : dueText(dueDate, today, i18n.language, t('common.unset'), t('common.today'), t('common.tomorrow'))} ›</em>
           </button>
           {fixed ? (
-            <div className="row-btn static"><span>{t('todo.repeat')}</span><em>{repeatLabel}</em></div>
+            <div className="row-btn static"><span className="row-label"><i className="row-ico">🔁</i>{t('todo.repeat')}</span><em>{repeatLabel}</em></div>
           ) : (
             <button type="button" className="row-btn" onClick={() => setSheet('repeat')}>
-              <span>{t('todo.repeat')}</span><em>{repeatLabel} ›</em>
+              <span className="row-label"><i className="row-ico">🔁</i>{t('todo.repeat')}</span><em>{repeatLabel} ›</em>
             </button>
           )}
           <button type="button" className="row-btn" onClick={() => setSheet('time')}>
-            <span>{t('todo.time')}</span><em>{dueTime ?? t('common.unset')} ›</em>
+            <span className="row-label"><i className="row-ico">⏰</i>{t('todo.time')}</span><em>{dueTime ?? t('common.unset')} ›</em>
           </button>
           <button type="button" className="row-btn" onClick={() => setSheet('reminder')}>
-            <span>{t('todo.reminder')}</span><em>{reminderLabel} ›</em>
+            <span className="row-label"><i className="row-ico">🔔</i>{t('todo.reminder')}</span><em>{reminderLabel} ›</em>
           </button>
-          <div className="row-btn static tags-row">
-            <span>{t('todo.tags')}</span>
-            <div className="chips">
-              {tags.map((tag) => (
-                <span key={tag} className="chip">{tag}<button type="button" onClick={() => setTags(tags.filter((item) => item !== tag))}>×</button></span>
-              ))}
-              {addingTag ? (
-                <input
-                  className="chip-input"
-                  value={tagDraft}
-                  autoFocus
-                  onChange={(event) => setTagDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      const next = tagDraft.trim()
-                      if (next && !tags.includes(next)) setTags([...tags, next])
-                      setTagDraft('')
-                      setAddingTag(false)
-                    }
-                  }}
-                />
-              ) : (
-                <button type="button" className="chip add" onClick={() => setAddingTag(true)}>+</button>
-              )}
-            </div>
-          </div>
+          <button type="button" className="row-btn" onClick={() => setSheet('tag')}>
+            <span className="row-label"><i className="row-ico">🏷️</i>{t('todo.tags')}</span>
+            <em>{tags.length ? tags.join(' · ') : t('common.unset')} ›</em>
+          </button>
         </div>
         <div className="card stack">
+          <div className="card-head">
+            {t('todo.subtask')}
+            {subtasks.length ? <em>{subtasks.length}</em> : null}
+          </div>
           {subtasks.map((item) => (
             <div key={item.id} className="sub-row">
               <button type="button" className="minus" onClick={() => setSubtasks(subtasks.filter((subtask) => subtask.id !== item.id))}>−</button>
@@ -279,7 +303,8 @@ function TaskEditor({ task, onClose }: { task: Task | null; onClose: () => void 
             <button type="button" className="text-btn left" onClick={() => setAddingSub(true)}>+ {t('todo.subtask')}</button>
           )}
         </div>
-        <div className="card">
+        <div className="card stack">
+          <div className="card-head">{t('todo.note')}</div>
           <textarea className="textarea plain" placeholder={t('todo.note')} value={note} onChange={(event) => setNote(event.target.value)} />
         </div>
       </div>
@@ -312,6 +337,55 @@ function TaskEditor({ task, onClose }: { task: Task | null; onClose: () => void 
       />
       <TimeSheet open={sheet === 'time'} value={dueTime} onClose={() => setSheet(null)} onChange={setDueTime} />
       <ReminderSheet open={sheet === 'reminder'} dueDate={dueDate} value={reminder} onClose={() => setSheet(null)} onChange={setReminder} />
+      <IconSheet open={sheet === 'icon'} onClose={() => setSheet(null)} onPick={setIconEmoji} />
+      <TagSheet
+        open={sheet === 'tag'}
+        tags={tags}
+        presets={allTags}
+        customs={customTags}
+        onClose={() => setSheet(null)}
+        onToggle={(tag) => setTags(tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag])}
+        onAdd={(tag) => { if (tag && !tags.includes(tag)) setTags([...tags, tag]) }}
+      />
+    </BottomSheet>
+  )
+}
+
+function TagSheet({ open, tags, presets, customs, onClose, onToggle, onAdd }: { open: boolean; tags: string[]; presets: string[]; customs: string[]; onClose: () => void; onToggle: (tag: string) => void; onAdd: (tag: string) => void }) {
+  const { t } = useTranslation()
+  const [draft, setDraft] = useState('')
+  const [adding, setAdding] = useState(false)
+  return (
+    <BottomSheet open={open} onClose={onClose} closeLabel={t('common.close')}>
+      <SheetHeader title={t('todo.chooseTag')} closeLabel={t('common.close')} onClose={onClose} />
+      <div className="sheet-body">
+        <div className="tag-grid">
+          {[...presets, ...customs].map((tag) => (
+            <button key={tag} type="button" className={tags.includes(tag) ? 'tag-cell on' : 'tag-cell'} onClick={() => onToggle(tag)}>
+              {tag}
+            </button>
+          ))}
+          {adding ? (
+            <input
+              className="tag-cell tag-input"
+              value={draft}
+              autoFocus
+              placeholder={t('todo.addTag')}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                const next = draft.trim()
+                if (next) onAdd(next)
+                setDraft('')
+                setAdding(false)
+              }}
+              onBlur={() => { setAdding(false); setDraft('') }}
+            />
+          ) : (
+            <button type="button" className="tag-cell add" onClick={() => setAdding(true)}>+ {t('todo.addTag')}</button>
+          )}
+        </div>
+      </div>
     </BottomSheet>
   )
 }
@@ -354,7 +428,7 @@ function RepeatSheet({ open, value, dueDate, onClose, onChange }: { open: boolea
       <div className="sheet-body">
         <div className="card">
           <div className="row-btn static">
-            <span>{t('todo.repeat')}</span>
+            <span className="row-label"><i className="row-ico">🔁</i>{t('todo.repeat')}</span>
             <Switch on={!!value} label={t('todo.repeat')} onClick={() => onChange(value ? null : 'daily')} />
           </div>
           {value ? (
@@ -382,7 +456,7 @@ function TimeSheet({ open, value, onClose, onChange }: { open: boolean; value: s
       <div className="sheet-body">
         <div className="card">
           <div className="row-btn static">
-            <span>{t('todo.dueTime')}</span>
+            <span className="row-label"><i className="row-ico">⏰</i>{t('todo.dueTime')}</span>
             <Switch on={!!value} label={t('todo.dueTime')} onClick={() => onChange(value ? null : `${hour}:${minute}`)} />
           </div>
         </div>
@@ -428,40 +502,88 @@ function TaskDetail({ task, onClose }: { task: Task; onClose: () => void }) {
   const categories = useStore((state) => state.categories)
   const fixedExpenses = useStore((state) => state.fixedExpenses)
   const toggleSubtask = useStore((state) => state.toggleSubtask)
+  const toggleTaskDone = useStore((state) => state.toggleTaskDone)
   const deleteTask = useStore((state) => state.deleteTask)
   const [editing, setEditing] = useState(false)
   const [ask, setAsk] = useState(false)
+  const [record, setRecord] = useState(false)
   const category = categories.find((item) => item.id === task.categoryId)
   const fx = fixedExpenses.find((item) => item.id === task.fixedExpenseId)
-  const parts: string[] = []
-  if (task.dueDate) parts.push(`${formatMonthDay(parseISODate(task.dueDate), i18n.language)}${task.dueTime ? ` ${task.dueTime}` : ''}`)
-  if (task.fixedExpenseId && task.dueDate) parts.push(t('todo.monthlyDay', { day: Number(task.dueDate.slice(8, 10)) }))
-  else if (task.repeat === 'daily') parts.push(t('todo.repeatDaily'))
-  else if (task.repeat === 'weekly' && task.dueDate) parts.push(t('todo.repeatWeekly', { day: i18n.language.startsWith('en') ? weekdayLong(parseISODate(task.dueDate), i18n.language) : weekdayNarrow(parseISODate(task.dueDate), i18n.language) }))
-  else if (task.repeat === 'monthly' && task.dueDate) parts.push(t('todo.repeatMonthly', { day: Number(task.dueDate.slice(8, 10)) }))
-  if (task.dueDate && task.reminder === 'hour') parts.push(t('todo.detailHour'))
-  else if (task.dueDate && task.reminder === 'day') parts.push(t('todo.detailDay'))
-  else if (task.dueDate && task.reminder === 'none') parts.push(t('todo.detailNone'))
-  else if (task.dueDate) parts.push(t('todo.detailOnTime'))
-  if (category) parts.push(displayName(category, t))
-  if (task.priority) parts.push(t(`priority.${task.priority}`))
-  if (fx) parts.push(formatHKD(fx.amount))
-  if (task.note) parts.push(task.note)
+  const doneCount = task.subtasks.filter((item) => item.done).length
+  const subPct = task.subtasks.length ? Math.round((doneCount / task.subtasks.length) * 100) : 0
+  const repeatLabel = repeatText(task, i18n.language, t)
+
+  function toggleMain() {
+    const result = toggleTaskDone(task.id)
+    if (result === 'record') setRecord(true)
+  }
+
+  const cells: { key: string; label: string; value: string }[] = []
+  if (task.dueDate) {
+    cells.push({
+      key: 'date',
+      label: t('common.date'),
+      value: dueText(task.dueDate, todayISO(), i18n.language, t('common.unset'), t('common.today'), t('common.tomorrow')),
+    })
+  } else {
+    cells.push({ key: 'date', label: t('common.date'), value: t('todo.noDate') })
+  }
+  if (task.dueTime) cells.push({ key: 'time', label: t('todo.time'), value: task.dueTime })
+  if (repeatLabel) cells.push({ key: 'repeat', label: t('todo.repeat'), value: repeatLabel })
+  if (task.dueDate) cells.push({ key: 'reminder', label: t('todo.reminder'), value: reminderText(task, t) })
+  if (category) cells.push({ key: 'category', label: t('common.category'), value: displayName(category, t) })
+  cells.push({ key: 'priority', label: t('todo.priority'), value: t(task.priority ? `priority.${task.priority}` : 'priority.none') })
+  if (fx) cells.push({ key: 'amount', label: t('common.amount'), value: formatHKD(fx.amount) })
+  if (task.tags.length) cells.push({ key: 'tags', label: t('todo.tags'), value: task.tags.join(t('common.listSep')) })
 
   return (
     <>
-      <Dialog open title={task.title} body={parts.join(t('todo.detailSep'))} onClose={onClose} closeLabel={t('common.close')}>
-        {task.subtasks.length ? (
-          <div className="card">
-            {task.subtasks.map((item) => (
-              <button key={item.id} type="button" className="row-btn" onClick={() => toggleSubtask(task.id, item.id)}>
-                <CheckBubble on={item.done} label={item.title} onClick={() => toggleSubtask(task.id, item.id)} />
-                <span className={item.done ? 'done-title' : ''}>{item.title}</span>
-              </button>
+      <BottomSheet open closeLabel={t('common.close')} onClose={onClose} size="half">
+        <SheetHeader
+          closeLabel={t('common.close')}
+          onClose={onClose}
+          title={category ? displayName(category, t) : ''}
+        />
+        <div className="sheet-body">
+          <div className="detail-hero">
+            <CategoryIcon id={category?.id ?? task.categoryId} emoji={task.icon ?? category?.icon ?? '📌'} size={48} tint="transparent" />
+            <h2 className={task.done ? 'detail-title done-title' : 'detail-title'}>{task.title}</h2>
+            <CheckBubble on={task.done} label={t('common.done')} onClick={toggleMain} />
+          </div>
+          <div className="detail-grid">
+            {cells.map((cell) => (
+              <div key={cell.key} className="detail-cell">
+                <small>{cell.label}</small>
+                <strong>{cell.value}</strong>
+              </div>
             ))}
           </div>
-        ) : null}
-        <div className="quick-row">
+          {task.subtasks.length ? (
+            <div className="card stack">
+              <div className="card-head">
+                {t('todo.subtask')}
+                <em>{doneCount}/{task.subtasks.length}</em>
+              </div>
+              <div className="sub-progress">
+                <span className="bar"><span style={{ width: `${subPct}%` }} /></span>
+                <em>{subPct}%</em>
+              </div>
+              {task.subtasks.map((item) => (
+                <div key={item.id} className="sub-row clickable" role="button" tabIndex={0} onClick={() => toggleSubtask(task.id, item.id)} onKeyDown={(event) => { if (event.key === 'Enter') toggleSubtask(task.id, item.id) }}>
+                  <CheckBubble on={item.done} label={item.title} onClick={() => toggleSubtask(task.id, item.id)} />
+                  <span className={item.done ? 'sub-name done-title' : 'sub-name'}>{item.title}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {task.note ? (
+            <div className="card stack">
+              <div className="card-head">{t('todo.note')}</div>
+              <p className="detail-note">{task.note}</p>
+            </div>
+          ) : null}
+        </div>
+        <div className="sheet-foot quick-row">
           <button type="button" className="btn primary" onClick={() => setEditing(true)}>{t('common.edit')}</button>
           <button
             type="button"
@@ -477,9 +599,10 @@ function TaskDetail({ task, onClose }: { task: Task; onClose: () => void }) {
             {t('common.delete')}
           </button>
         </div>
-      </Dialog>
+      </BottomSheet>
       {editing ? <TaskEditor task={task} onClose={() => { setEditing(false); onClose() }} /> : null}
       {ask ? <RepeatDelete ids={[task.id]} onClose={() => { setAsk(false); onClose() }} /> : null}
+      {record ? <RecordDialog id={task.id} onClose={() => setRecord(false)} /> : null}
     </>
   )
 }

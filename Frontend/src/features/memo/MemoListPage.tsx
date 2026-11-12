@@ -11,12 +11,21 @@ import { useUi } from '../../store/ui.ts'
 
 type SortMode = 'updated' | 'created' | 'title'
 
+const tagPalette = ['#0EA5E9', '#F97316', '#22C55E', '#A855F7', '#E11D48', '#0891B2', '#CA8A04', '#4F46E5', '#14B8A6', '#FB7185']
+
+function tagColor(name: string): string {
+  let hash = 0
+  for (const char of name) hash = (hash * 33 + char.charCodeAt(0)) >>> 0
+  return tagPalette[hash % tagPalette.length]
+}
+
 export function MemoListPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const setDrawer = useUi((state) => state.setDrawer)
   const memos = useStore((state) => state.memos)
   const trashMemos = useStore((state) => state.trashMemos)
+  const updateMemo = useStore((state) => state.updateMemo)
   const [query, setQuery] = useState('')
   const [sortMode, setSortMode] = useState<SortMode>('updated')
   const [sortOpen, setSortOpen] = useState(false)
@@ -42,6 +51,13 @@ export function MemoListPage() {
   const groups = groupMemos(rest, sortMode, i18n.language)
   const empty = !alive.length
   const noMatch = !empty && !filtered.length
+  const filtering = categories.length + tags.length > 0
+
+  const sortLabel: Record<SortMode, string> = {
+    updated: t('memo.sortUpdated'),
+    created: t('memo.sortCreated'),
+    title: t('memo.sortTitle'),
+  }
 
   return (
     <div className="page">
@@ -59,21 +75,22 @@ export function MemoListPage() {
         ) : (
           <button type="button" className="text-btn" onClick={() => setPicking(true)}>{t('todo.multi')}</button>
         )}
-        <button type="button" className="text-btn" onClick={() => setFilterOpen(true)}>{t('memo.filter')}</button>
+        <button type="button" className={filtering ? 'text-btn on' : 'text-btn'} onClick={() => setFilterOpen(true)}>{t('memo.filter')}</button>
         <div className="menu-anchor">
-          <button type="button" className="text-btn" onClick={() => setSortOpen((open) => !open)}>{t('todo.sort')}</button>
+          <button type="button" className="text-btn" onClick={() => setSortOpen((open) => !open)}>{sortLabel[sortMode]}</button>
           <PopMenu open={sortOpen} onClose={() => setSortOpen(false)} label={t('common.close')}>
-            <button type="button" className="menu-item" onClick={() => { setSortMode('updated'); setSortOpen(false) }}>{t('memo.sortUpdated')}</button>
-            <button type="button" className="menu-item" onClick={() => { setSortMode('created'); setSortOpen(false) }}>{t('memo.sortCreated')}</button>
-            <button type="button" className="menu-item" onClick={() => { setSortMode('title'); setSortOpen(false) }}>{t('memo.sortTitle')}</button>
+            <button type="button" className={sortMode === 'updated' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('updated'); setSortOpen(false) }}>{t('memo.sortUpdated')}</button>
+            <button type="button" className={sortMode === 'created' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('created'); setSortOpen(false) }}>{t('memo.sortCreated')}</button>
+            <button type="button" className={sortMode === 'title' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('title'); setSortOpen(false) }}>{t('memo.sortTitle')}</button>
           </PopMenu>
         </div>
       </div>
-      {empty || noMatch ? <EmptyState text={noMatch ? t('memo.noMatch') : t('memo.empty')} compact={noMatch} /> : (
+      {empty || noMatch ? <EmptyState text={noMatch ? t('memo.noMatch') : t('memo.empty')} compact={noMatch} pose="memo-empty" /> : (
         <>
-          {pinned.length ? <MemoGroup title={t('memo.pinned')} memos={pinned} locale={i18n.language} picking={picking} picked={picked} onPick={(id) => setPicked(toggle(picked, id))} /> : null}
+          <p className="memo-count">{t('memo.total', { count: filtered.length })}</p>
+          {pinned.length ? <MemoGroup title={t('memo.pinned')} memos={pinned} locale={i18n.language} picking={picking} picked={picked} onPick={(id) => setPicked(toggle(picked, id))} onPin={(id, on) => updateMemo(id, { pinned: on })} /> : null}
           {groups.map((group) => (
-            <MemoGroup key={group.key} title={t(group.label)} memos={group.memos} locale={i18n.language} picking={picking} picked={picked} onPick={(id) => setPicked(toggle(picked, id))} />
+            <MemoGroup key={group.key} title={t(group.label)} memos={group.memos} locale={i18n.language} picking={picking} picked={picked} onPick={(id) => setPicked(toggle(picked, id))} onPin={(id, on) => updateMemo(id, { pinned: on })} />
           ))}
         </>
       )}
@@ -88,21 +105,60 @@ export function MemoListPage() {
   )
 }
 
-function MemoGroup({ title, memos, locale, picking, picked, onPick }: { title: string; memos: Memo[]; locale: string; picking: boolean; picked: string[]; onPick: (id: string) => void }) {
+function MemoGroup({ title, memos, locale, picking, picked, onPick, onPin }: { title: string; memos: Memo[]; locale: string; picking: boolean; picked: string[]; onPick: (id: string) => void; onPin: (id: string, on: boolean) => void }) {
   const navigate = useNavigate()
+  const { t } = useTranslation()
   return (
     <section>
-      <h3 className="group-label">{title}</h3>
+      <h3 className="group-label">{title}<small>{memos.length}</small></h3>
       <div className="memo-grid">
-        {memos.map((memo) => (
-          <button key={memo.id} type="button" className="memo-card" onClick={() => (picking ? onPick(memo.id) : navigate(`/memo/edit/${memo.id}`))}>
-            {picking ? <span className={picked.includes(memo.id) ? 'tick on' : 'tick'}>{picked.includes(memo.id) ? <Icon name="check" size={14} /> : null}</span> : null}
-            {memo.pinned ? <Icon name="pin" size={16} /> : null}
-            <strong>{memo.title || ' '}</strong>
-            <p>{memo.body.split('\n').find((line) => line.trim()) ?? ''}</p>
-            <em>{formatStamp(memo.updatedAt, locale)}</em>
-          </button>
-        ))}
+        {memos.map((memo) => {
+          const preview = memo.body.split('\n').find((line) => line.trim()) ?? ''
+          const chips = [
+            ...memo.categories.map((name) => ({ key: `c-${name}`, name, color: tagColor(name), hash: false })),
+            ...memo.tags.map((name) => ({ key: `t-${name}`, name, color: tagColor(name), hash: true })),
+          ]
+          const shown = chips.slice(0, 3)
+          return (
+            <div
+              key={memo.id}
+              className="memo-card"
+              role="button"
+              tabIndex={0}
+              onClick={() => (picking ? onPick(memo.id) : navigate(`/memo/edit/${memo.id}`))}
+              onKeyDown={(event) => { if (event.key === 'Enter') picking ? onPick(memo.id) : navigate(`/memo/edit/${memo.id}`) }}
+            >
+              {picking ? (
+                <span className={picked.includes(memo.id) ? 'tick on' : 'tick'}>{picked.includes(memo.id) ? <Icon name="check" size={14} /> : null}</span>
+              ) : (
+                <button
+                  type="button"
+                  className={memo.pinned ? 'memo-pin on' : 'memo-pin'}
+                  aria-label={memo.pinned ? t('memo.unpin') : t('memo.pinned')}
+                  onClick={(event) => { event.stopPropagation(); onPin(memo.id, !memo.pinned) }}
+                >
+                  <Icon name="pin" size={16} />
+                </button>
+              )}
+              <h4 className="memo-title">{memo.title || ' '}</h4>
+              {preview ? <p className="memo-body">{preview}</p> : null}
+              {shown.length ? (
+                <div className="memo-tags">
+                  {shown.map((chip) => (
+                    <span key={chip.key} className="memo-tag">
+                      <i style={{ background: chip.color }} />
+                      <span>{chip.hash ? `#${chip.name}` : chip.name}</span>
+                    </span>
+                  ))}
+                  {chips.length > shown.length ? <span className="memo-tag">+{chips.length - shown.length}</span> : null}
+                </div>
+              ) : null}
+              <div className="memo-foot">
+                <em>{formatStamp(memo.updatedAt, locale)}</em>
+              </div>
+            </div>
+          )
+        })}
       </div>
     </section>
   )

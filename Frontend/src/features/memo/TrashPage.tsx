@@ -13,7 +13,7 @@ export function TrashPage() {
   const destroyMemo = useStore((state) => state.destroyMemo)
   const purgeTrash = useStore((state) => state.purgeTrash)
   const [pending, setPending] = useState<string | null>(null)
-  const trashed = memos.filter((memo) => memo.deletedAt)
+  const trashed = memos.filter((memo) => memo.deletedAt).sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
   useEffect(() => {
     purgeTrash()
   }, [purgeTrash])
@@ -26,16 +26,27 @@ export function TrashPage() {
         <span className="icon-spacer" />
       </div>
       <p className="muted">{t('memo.keep')}</p>
-      {trashed.length ? trashed.map((memo) => {
-        const left = Math.max(0, 30 - Math.floor((Date.now() - new Date(memo.deletedAt ?? 0).getTime()) / 86_400_000))
-        return (
-          <div key={memo.id} className="budget-line">
-            <span><strong>{memo.title || t('memo.title')}</strong><em>{t('memo.remaining', { count: left })}</em></span>
-            <button type="button" className="text-btn" onClick={() => restoreMemo(memo.id)}>{t('memo.restore')}</button>
-            <button type="button" className="text-btn" onClick={() => setPending(memo.id)}>{t('common.clear')}</button>
-          </div>
-        )
-      }) : <EmptyState text={t('memo.trashEmpty')} />}
+      {trashed.length ? (
+        <div className="trash-list">
+          {trashed.map((memo) => {
+            const left = Math.max(0, 30 - Math.floor((Date.now() - new Date(memo.deletedAt ?? 0).getTime()) / 86_400_000))
+            const preview = memo.body.split('\n').find((line) => line.trim()) ?? ''
+            return (
+              <div key={memo.id} className="trash-item">
+                <div className="trash-item-head">
+                  <strong>{memo.title || t('memo.title')}</strong>
+                  <span className={left <= 7 ? 'trash-days urgent' : 'trash-days'}>{t('memo.remaining', { count: left })}</span>
+                </div>
+                {preview ? <p>{preview}</p> : null}
+                <div className="trash-actions">
+                  <button type="button" className="btn ghost" onClick={() => restoreMemo(memo.id)}>{t('memo.restore')}</button>
+                  <button type="button" className="btn danger" onClick={() => setPending(memo.id)}>{t('common.clear')}</button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      ) : <EmptyState text={t('memo.trashEmpty')} pose="trash-empty" />}
       <Dialog open={!!pending} title={t('common.clear')} body={t('memo.purgeAsk')} onClose={() => setPending(null)} closeLabel={t('common.cancel')}>
         <div className="quick-row">
           <button type="button" className="btn ghost" onClick={() => setPending(null)}>{t('common.cancel')}</button>

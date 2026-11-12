@@ -3,8 +3,11 @@ import type { AccountType, TxnType } from '../domain/types.ts'
 export const ACCOUNT_ICON: Record<AccountType, string> = {
   cash: '💵',
   bank: '💳',
-  credit: '💳',
   ewallet: '👛',
+  credit: '💳',
+  borrow: '🤝',
+  loan: '🏦',
+  debt: '📄',
 }
 
 export const TXN_ICON: Record<TxnType, string> = {
@@ -14,4 +17,16 @@ export const TXN_ICON: Record<TxnType, string> = {
   refund: '↩️',
 }
 
-export const ICON_CHOICES = ['✨', '⭐', '🏠', '🚗', '☕', '🎮', '📱', '🎵', '📚', '💡', '🛒', '🏋️', '🌿', '✈️', '🧾', '🎁', '💼', '🐶', '🍜', '💊']
+export const ICON_CHOICES = [
+  '✨', '⭐', '🏠', '🚗', '☕',
+  '🎮', '📱', '🎵', '📚', '💡',
+  '🛒', '🏋️', '🌿', '✈️', '🧾',
+  '🎁', '💼', '🐶', '🍜', '💊',
+  '🛍️', '📌', '👤', '📅', '⏰',
+  '🔔', '🏷️', '🔁', '📝', '✅',
+  '❤️', '🔥', '🎯', '🏆', '🎨',
+  '🎬', '📷', '🎧', '🚴', '🧘',
+  '🛌', '🧹', '🍳', '🥗', '🍼',
+  '🐱', '🌧️', '☀️', '🌙', '⚡',
+  '💧', '🍀', '🌸', '🍎', '🥤',
+]
