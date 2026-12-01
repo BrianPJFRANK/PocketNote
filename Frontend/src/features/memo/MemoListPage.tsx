@@ -1,57 +1,66 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { Memo } from '../../domain/types.ts'
 import { Icon, MenuButton } from '../../components/Icon.tsx'
-import { BottomSheet, EmptyState, PopMenu, SearchField, SheetHeader } from '../../components/Overlay.tsx'
-import { formatStamp, isoDate, todayISO } from '../../lib/date.ts'
+import { Dialog, EmptyState, PopMenu, SearchField } from '../../components/Overlay.tsx'
+import { addDays, isoDate, parseISODate, todayISO } from '../../lib/date.ts'
+import { sha256 } from '../../lib/hash.ts'
 import { useFab } from '../../lib/useFab.ts'
 import { useStore } from '../../store/useStore.ts'
 import { useUi } from '../../store/ui.ts'
 
 type SortMode = 'updated' | 'created' | 'title'
+type Translate = ReturnType<typeof useTranslation>['t']
 
-const tagPalette = ['#0EA5E9', '#F97316', '#22C55E', '#A855F7', '#E11D48', '#0891B2', '#CA8A04', '#4F46E5', '#14B8A6', '#FB7185']
+function caption(iso: string): string {
+  const day = iso.slice(0, 10)
+  const today = todayISO()
+  if (day === today) return iso.slice(11, 16)
+  const dd = String(Number(day.slice(8, 10)))
+  const mm = String(Number(day.slice(5, 7)))
+  if (day.slice(0, 4) === today.slice(0, 4)) return `${dd}/${mm}`
+  return `${dd}/${mm}/${day.slice(2, 4)}`
+}
 
-function tagColor(name: string): string {
-  let hash = 0
-  for (const char of name) hash = (hash * 33 + char.charCodeAt(0)) >>> 0
-  return tagPalette[hash % tagPalette.length]
+function fallbackTitle(memo: Memo, t: Translate): string {
+  const day = memo.createdAt.slice(0, 10)
+  return `${t('memo.textNote')} ${Number(day.slice(8, 10))}/${Number(day.slice(5, 7))}`
 }
 
 export function MemoListPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const setDrawer = useUi((state) => state.setDrawer)
+  const showToast = useUi((state) => state.showToast)
   const memos = useStore((state) => state.memos)
+  const settings = useStore((state) => state.settings)
   const trashMemos = useStore((state) => state.trashMemos)
   const updateMemo = useStore((state) => state.updateMemo)
   const [query, setQuery] = useState('')
   const [sortMode, setSortMode] = useState<SortMode>('updated')
   const [sortOpen, setSortOpen] = useState(false)
-  const [filterOpen, setFilterOpen] = useState(false)
-  const [categories, setCategories] = useState<string[]>([])
-  const [tags, setTags] = useState<string[]>([])
   const [picking, setPicking] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
+  const [stuck, setStuck] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [askDelete, setAskDelete] = useState(false)
+  const [lockFlow, setLockFlow] = useState<{ mode: 'open' | 'unlock'; ids: string[] } | null>(null)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const heroRef = useRef<HTMLDivElement>(null)
   const alive = memos.filter((memo) => !memo.deletedAt)
-  const trashCount = memos.filter((memo) => memo.deletedAt).length
   useFab(!picking, () => navigate('/memo/new'))
-  const usedCategories = [...new Set(alive.flatMap((memo) => memo.categories))]
-  const usedTags = [...new Set(alive.flatMap((memo) => memo.tags))]
   const filtered = alive.filter((memo) => {
     const needle = query.trim().toLowerCase()
-    if (needle && !`${memo.title}\n${memo.body}`.toLowerCase().includes(needle)) return false
-    if (categories.length && !memo.categories.some((item) => categories.includes(item))) return false
-    if (tags.length && !memo.tags.some((item) => tags.includes(item))) return false
-    return true
+    if (!needle) return true
+    return `${memo.title}\n${memo.body}`.toLowerCase().includes(needle)
   })
   const pinned = sortMemos(filtered.filter((memo) => memo.pinned), sortMode, i18n.language)
-  const rest = filtered.filter((memo) => !memo.pinned)
-  const groups = groupMemos(rest, sortMode, i18n.language)
+  const groups = groupMemos(filtered.filter((memo) => !memo.pinned), sortMode, i18n.language, t)
   const empty = !alive.length
   const noMatch = !empty && !filtered.length
-  const filtering = categories.length + tags.length > 0
+  const allPicked = filtered.length > 0 && picked.length === filtered.length
+  const pillOn = picking && picked.length > 0
 
   const sortLabel: Record<SortMode, string> = {
     updated: t('memo.sortUpdated'),
@@ -59,179 +68,278 @@ export function MemoListPage() {
     title: t('memo.sortTitle'),
   }
 
+  useEffect(() => {
+    const node = pageRef.current
+    if (!node) return
+    function onScroll() {
+      const heroH = heroRef.current?.offsetHeight ?? 240
+      const top = node!.scrollTop
+      setProgress(Math.min(1, Math.max(0, top / heroH)))
+      setStuck(top > heroH - 8)
+    }
+    node.addEventListener('scroll', onScroll, { passive: true })
+    return () => node.removeEventListener('scroll', onScroll)
+  }, [])
+
+  function startPicking(id?: string) {
+    setPicking(true)
+    setPicked(id ? [id] : [])
+  }
+
+  function stopPicking() {
+    setPicking(false)
+    setPicked([])
+  }
+
+  function toggleAll() {
+    setPicked(allPicked ? [] : filtered.map((memo) => memo.id))
+  }
+
+  function toggleGroup(ids: string[]) {
+    const every = ids.every((id) => picked.includes(id))
+    setPicked(every ? picked.filter((id) => !ids.includes(id)) : [...new Set([...picked, ...ids])])
+  }
+
+  function openMemo(memo: Memo) {
+    if (memo.locked) {
+      if (!settings.passwordHash) {
+        showToast(t('memo.noPassword'))
+        return
+      }
+      setLockFlow({ mode: 'open', ids: [memo.id] })
+      return
+    }
+    navigate(`/memo/edit/${memo.id}`)
+  }
+
+  function lockPicked() {
+    if (!settings.passwordHash) {
+      showToast(t('memo.noPassword'))
+      return
+    }
+    const targets = memos.filter((memo) => picked.includes(memo.id))
+    if (targets.every((memo) => memo.locked)) setLockFlow({ mode: 'unlock', ids: picked })
+    else {
+      picked.forEach((id) => updateMemo(id, { locked: true }))
+      stopPicking()
+    }
+  }
+
+  function toTop() {
+    pageRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const heroTitle = picking ? (picked.length ? t('memo.selected', { count: picked.length }) : t('memo.selectNotes')) : t('memo.allNotes')
+  const lockLabel = memos.filter((memo) => picked.includes(memo.id)).every((memo) => memo.locked) ? t('memo.unlock') : t('memo.lock')
+
   return (
-    <div className="page">
-      <div className="page-head">
-        <MenuButton label={t('nav.openMenu')} onClick={() => setDrawer(true)} />
-        <strong className="head-title">{t('nav.memo')}</strong>
-        <button type="button" className="text-btn" onClick={() => navigate('/memo/trash')}>
-          {t('memo.trash')}{trashCount ? ` ${t('memo.count', { count: trashCount })}` : ''}
-        </button>
+    <div className="page memo-page" ref={pageRef}>
+      <div
+        className="memo-hero"
+        ref={heroRef}
+        style={{ opacity: Math.max(0, 1 - Math.sqrt(progress) * 1.8), transform: `translateY(${-progress * 24}px)` }}
+      >
+        {!picking ? (
+          <span className="memo-hero-menu">
+            <MenuButton label={t('nav.openMenu')} onClick={() => setDrawer(true)} />
+          </span>
+        ) : null}
+        <h1>{heroTitle}</h1>
+        {!picking ? <p>{t('memo.notesCount', { count: alive.length })}</p> : null}
       </div>
-      <SearchField value={query} onChange={setQuery} placeholder={t('common.search')} />
-      <div className="tool-row end">
-        {picking ? (
-          <button type="button" className="text-btn" onClick={() => { setPicking(false); setPicked([]) }}>{t('common.done')}</button>
-        ) : (
-          <button type="button" className="text-btn" onClick={() => setPicking(true)}>{t('todo.multi')}</button>
-        )}
-        <button type="button" className={filtering ? 'text-btn on' : 'text-btn'} onClick={() => setFilterOpen(true)}>{t('memo.filter')}</button>
-        <div className="menu-anchor">
-          <button type="button" className="text-btn" onClick={() => setSortOpen((open) => !open)}>{sortLabel[sortMode]}</button>
-          <PopMenu open={sortOpen} onClose={() => setSortOpen(false)} label={t('common.close')}>
-            <button type="button" className={sortMode === 'updated' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('updated'); setSortOpen(false) }}>{t('memo.sortUpdated')}</button>
-            <button type="button" className={sortMode === 'created' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('created'); setSortOpen(false) }}>{t('memo.sortCreated')}</button>
-            <button type="button" className={sortMode === 'title' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('title'); setSortOpen(false) }}>{t('memo.sortTitle')}</button>
-          </PopMenu>
+      <div className={stuck ? 'memo-stick stuck' : 'memo-stick'}>
+        <div className="memo-stick-search">
+          <div className="grow"><SearchField value={query} onChange={setQuery} placeholder={t('common.search')} /></div>
+        </div>
+        <div className="memo-stick-opts">
+          {stuck && !picking ? <MenuButton label={t('nav.openMenu')} onClick={() => setDrawer(true)} /> : null}
+          {picking ? (
+            <button type="button" className="select-all" onClick={toggleAll}>
+              <span className={allPicked ? 'tick static on' : 'tick static'}>{allPicked ? <Icon name="check" size={14} /> : null}</span>
+              {t('memo.selectAll')}
+            </button>
+          ) : null}
+          <span className="grow" />
+          {picking ? (
+            <button type="button" className="text-btn" onClick={stopPicking}>{t('common.cancel')}</button>
+          ) : (
+            <>
+              <button type="button" className="icon-btn" aria-label={t('memo.trash')} onClick={() => navigate('/memo/trash')}>
+                <Icon name="trash" size={20} />
+              </button>
+              <div className="menu-anchor">
+                <button type="button" className="icon-btn" aria-label={sortLabel[sortMode]} onClick={() => setSortOpen((open) => !open)}>
+                  <Icon name="sort" size={20} />
+                </button>
+                <PopMenu open={sortOpen} onClose={() => setSortOpen(false)} label={t('common.close')}>
+                  <button type="button" className={sortMode === 'updated' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('updated'); setSortOpen(false) }}>{t('memo.sortUpdated')}</button>
+                  <button type="button" className={sortMode === 'created' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('created'); setSortOpen(false) }}>{t('memo.sortCreated')}</button>
+                  <button type="button" className={sortMode === 'title' ? 'menu-item on' : 'menu-item'} onClick={() => { setSortMode('title'); setSortOpen(false) }}>{t('memo.sortTitle')}</button>
+                </PopMenu>
+              </div>
+              <button type="button" className="icon-btn" aria-label={t('todo.multi')} onClick={() => startPicking()}>
+                <Icon name="select" size={20} />
+              </button>
+            </>
+          )}
         </div>
       </div>
       {empty || noMatch ? <EmptyState text={noMatch ? t('memo.noMatch') : t('memo.empty')} compact={noMatch} pose="memo-empty" /> : (
         <>
-          <p className="memo-count">{t('memo.total', { count: filtered.length })}</p>
-          {pinned.length ? <MemoGroup title={t('memo.pinned')} memos={pinned} locale={i18n.language} picking={picking} picked={picked} onPick={(id) => setPicked(toggle(picked, id))} onPin={(id, on) => updateMemo(id, { pinned: on })} /> : null}
+          {pinned.length ? <MemoGroup title={t('memo.pinned')} memos={pinned} picking={picking} picked={picked} onPick={(id) => setPicked(toggle(picked, id))} onGroup={toggleGroup} onLongPress={startPicking} onOpen={openMemo} onPin={(id, on) => updateMemo(id, { pinned: on })} /> : null}
           {groups.map((group) => (
-            <MemoGroup key={group.key} title={t(group.label)} memos={group.memos} locale={i18n.language} picking={picking} picked={picked} onPick={(id) => setPicked(toggle(picked, id))} onPin={(id, on) => updateMemo(id, { pinned: on })} />
+            <MemoGroup key={group.key} title={group.label} memos={group.memos} picking={picking} picked={picked} onPick={(id) => setPicked(toggle(picked, id))} onGroup={toggleGroup} onLongPress={startPicking} onOpen={openMemo} onPin={(id, on) => updateMemo(id, { pinned: on })} />
           ))}
         </>
       )}
-      {picking ? (
-        <div className="selectbar">
-          <span>{t('memo.selected', { count: picked.length })}</span>
-          <button type="button" className="btn danger" disabled={!picked.length} onClick={() => { trashMemos(picked); setPicked([]); setPicking(false) }}>{t('common.delete')}</button>
+      {stuck && !pillOn ? (
+        <button type="button" className="to-top" aria-label={t('common.back')} onClick={toTop}>↑</button>
+      ) : null}
+      {pillOn ? (
+        <div className="memo-pill">
+          <button type="button" onClick={lockPicked}>🔒 {lockLabel}</button>
+          <button type="button" className="pill-danger" onClick={() => setAskDelete(true)}>🗑 {t('common.delete')}</button>
         </div>
       ) : null}
-      <FilterMemo open={filterOpen} categories={usedCategories} tags={usedTags} selectedCategories={categories} selectedTags={tags} onClose={() => setFilterOpen(false)} onApply={(nextCategories, nextTags) => { setCategories(nextCategories); setTags(nextTags) }} />
+      <Dialog open={askDelete} title={t('common.delete')} body={t('memo.deleteAsk')} onClose={() => setAskDelete(false)} closeLabel={t('common.cancel')}>
+        <div className="quick-row">
+          <button type="button" className="btn ghost" onClick={() => setAskDelete(false)}>{t('common.cancel')}</button>
+          <button type="button" className="btn danger" onClick={() => { trashMemos(picked); setAskDelete(false); stopPicking() }}>{t('common.delete')}</button>
+        </div>
+      </Dialog>
+      <LockDialog
+        flow={lockFlow}
+        hash={settings.passwordHash}
+        onClose={() => setLockFlow(null)}
+        onSuccess={() => {
+          if (!lockFlow) return
+          if (lockFlow.mode === 'open') navigate(`/memo/edit/${lockFlow.ids[0]}`)
+          else {
+            lockFlow.ids.forEach((id) => updateMemo(id, { locked: false }))
+            stopPicking()
+          }
+          setLockFlow(null)
+        }}
+      />
     </div>
   )
 }
 
-function MemoGroup({ title, memos, locale, picking, picked, onPick, onPin }: { title: string; memos: Memo[]; locale: string; picking: boolean; picked: string[]; onPick: (id: string) => void; onPin: (id: string, on: boolean) => void }) {
-  const navigate = useNavigate()
+function LockDialog({ flow, hash, onClose, onSuccess }: { flow: { mode: 'open' | 'unlock'; ids: string[] } | null; hash: string | null; onClose: () => void; onSuccess: () => void }) {
   const { t } = useTranslation()
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    setPassword('')
+    setError('')
+  }, [flow])
+  async function verify() {
+    if ((await sha256(password)) === hash) onSuccess()
+    else setError(t('lock.wrong'))
+  }
+  return (
+    <Dialog open={!!flow} title={flow?.mode === 'unlock' ? t('memo.unlock') : t('memo.lock')} body={t('memo.lockHint')} onClose={onClose} closeLabel={t('common.cancel')}>
+      <input
+        className="field"
+        type="password"
+        value={password}
+        autoFocus
+        placeholder={t('lock.password')}
+        onChange={(event) => setPassword(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter') void verify() }}
+      />
+      {error ? <p className="field-error">{error}</p> : null}
+      <button type="button" className="btn primary wide" onClick={() => void verify()}>{t('lock.unlock')}</button>
+    </Dialog>
+  )
+}
+
+function MemoGroup({ title, memos, picking, picked, onPick, onGroup, onLongPress, onOpen, onPin }: { title: string; memos: Memo[]; picking: boolean; picked: string[]; onPick: (id: string) => void; onGroup: (ids: string[]) => void; onLongPress: (id: string) => void; onOpen: (memo: Memo) => void; onPin: (id: string, on: boolean) => void }) {
+  const ids = memos.map((memo) => memo.id)
+  const allOn = ids.every((id) => picked.includes(id))
   return (
     <section>
-      <h3 className="group-label">{title}<small>{memos.length}</small></h3>
+      <h3 className={picking ? 'group-label picking' : 'group-label'}>
+        <span
+          className={allOn ? 'gtick tick static on' : 'gtick tick static'}
+          role="button"
+          tabIndex={picking ? 0 : -1}
+          onClick={() => onGroup(ids)}
+          onKeyDown={(event) => { if (event.key === 'Enter') onGroup(ids) }}
+        >
+          {allOn ? <Icon name="check" size={14} /> : null}
+        </span>
+        <span className="group-text">{title}<small>{memos.length}</small></span>
+      </h3>
       <div className="memo-grid">
-        {memos.map((memo) => {
-          const preview = memo.body.split('\n').find((line) => line.trim()) ?? ''
-          const chips = [
-            ...memo.categories.map((name) => ({ key: `c-${name}`, name, color: tagColor(name), hash: false })),
-            ...memo.tags.map((name) => ({ key: `t-${name}`, name, color: tagColor(name), hash: true })),
-          ]
-          const shown = chips.slice(0, 3)
-          return (
-            <div
-              key={memo.id}
-              className="memo-card"
-              role="button"
-              tabIndex={0}
-              onClick={() => (picking ? onPick(memo.id) : navigate(`/memo/edit/${memo.id}`))}
-              onKeyDown={(event) => { if (event.key === 'Enter') picking ? onPick(memo.id) : navigate(`/memo/edit/${memo.id}`) }}
-            >
-              {picking ? (
-                <span className={picked.includes(memo.id) ? 'tick on' : 'tick'}>{picked.includes(memo.id) ? <Icon name="check" size={14} /> : null}</span>
-              ) : (
-                <button
-                  type="button"
-                  className={memo.pinned ? 'memo-pin on' : 'memo-pin'}
-                  aria-label={memo.pinned ? t('memo.unpin') : t('memo.pinned')}
-                  onClick={(event) => { event.stopPropagation(); onPin(memo.id, !memo.pinned) }}
-                >
-                  <Icon name="pin" size={16} />
-                </button>
-              )}
-              <h4 className="memo-title">{memo.title || ' '}</h4>
-              {preview ? <p className="memo-body">{preview}</p> : null}
-              {shown.length ? (
-                <div className="memo-tags">
-                  {shown.map((chip) => (
-                    <span key={chip.key} className="memo-tag">
-                      <i style={{ background: chip.color }} />
-                      <span>{chip.hash ? `#${chip.name}` : chip.name}</span>
-                    </span>
-                  ))}
-                  {chips.length > shown.length ? <span className="memo-tag">+{chips.length - shown.length}</span> : null}
-                </div>
-              ) : null}
-              <div className="memo-foot">
-                <em>{formatStamp(memo.updatedAt, locale)}</em>
-              </div>
-            </div>
-          )
-        })}
+        {memos.map((memo) => (
+          <MemoCell key={memo.id} memo={memo} picking={picking} picked={picked.includes(memo.id)} onPick={onPick} onLongPress={onLongPress} onOpen={onOpen} onPin={onPin} />
+        ))}
       </div>
     </section>
   )
 }
 
-function FilterMemo({
-  open,
-  categories,
-  tags,
-  selectedCategories,
-  selectedTags,
-  onClose,
-  onApply,
-}: {
-  open: boolean
-  categories: string[]
-  tags: string[]
-  selectedCategories: string[]
-  selectedTags: string[]
-  onClose: () => void
-  onApply: (categories: string[], tags: string[]) => void
-}) {
+function MemoCell({ memo, picking, picked, onPick, onLongPress, onOpen, onPin }: { memo: Memo; picking: boolean; picked: boolean; onPick: (id: string) => void; onLongPress: (id: string) => void; onOpen: (memo: Memo) => void; onPin: (id: string, on: boolean) => void }) {
   const { t } = useTranslation()
-  return (
-    <BottomSheet open={open} onClose={onClose} closeLabel={t('common.close')}>
-      <SheetHeader title={t('memo.filter')} onClose={onClose} closeLabel={t('common.close')} />
-      {open ? (
-        <FilterFields
-          key={`${selectedCategories.join('\0')}|${selectedTags.join('\0')}`}
-          categories={categories}
-          tags={tags}
-          selectedCategories={selectedCategories}
-          selectedTags={selectedTags}
-          onClose={onClose}
-          onApply={onApply}
-        />
-      ) : null}
-    </BottomSheet>
-  )
-}
+  const timer = useRef(0)
+  const fired = useRef(false)
+  const preview = memo.body.split('\n').filter((line) => line.trim()).slice(0, 4).join('\n')
+  const title = memo.locked ? fallbackTitle(memo, t) : memo.title.trim() || fallbackTitle(memo, t)
 
-function FilterFields({
-  categories,
-  tags,
-  selectedCategories,
-  selectedTags,
-  onClose,
-  onApply,
-}: {
-  categories: string[]
-  tags: string[]
-  selectedCategories: string[]
-  selectedTags: string[]
-  onClose: () => void
-  onApply: (categories: string[], tags: string[]) => void
-}) {
-  const { t } = useTranslation()
-  const [cats, setCats] = useState(selectedCategories)
-  const [chosen, setChosen] = useState(selectedTags)
-  function toggleList(list: string[], value: string) {
-    return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
+  function down() {
+    fired.current = false
+    timer.current = window.setTimeout(() => {
+      fired.current = true
+      onLongPress(memo.id)
+    }, 480)
   }
+  function up() {
+    window.clearTimeout(timer.current)
+  }
+  function open() {
+    if (fired.current) {
+      fired.current = false
+      return
+    }
+    if (picking) onPick(memo.id)
+    else onOpen(memo)
+  }
+
   return (
-      <div className="sheet-body stack">
-        <h3>{t('memo.categories')}</h3>
-        {categories.length ? <div className="chips">{categories.map((item) => <button key={item} type="button" className={cats.includes(item) ? 'chip on' : 'chip'} onClick={() => setCats(toggleList(cats, item))}>{item}</button>)}</div> : <p className="muted">{t('memo.noAdded')}</p>}
-        <h3>{t('memo.tags')}</h3>
-        {tags.length ? <div className="chips">{tags.map((item) => <button key={item} type="button" className={chosen.includes(item) ? 'chip on' : 'chip'} onClick={() => setChosen(toggleList(chosen, item))}>{item}</button>)}</div> : <p className="muted">{t('memo.noAdded')}</p>}
-        <div className="quick-row">
-          <button type="button" className="btn ghost" onClick={() => { setCats([]); setChosen([]); onApply([], []) ; onClose() }}>{t('common.clear')}</button>
-          <button type="button" className="btn primary" onClick={() => { onApply(cats, chosen); onClose() }}>{t('common.apply')}</button>
-        </div>
+    <div className="memo-cell">
+      <div
+        className={memo.locked ? 'memo-card locked' : 'memo-card'}
+        role="button"
+        tabIndex={0}
+        onPointerDown={down}
+        onPointerUp={up}
+        onPointerLeave={up}
+        onPointerCancel={up}
+        onClick={open}
+        onKeyDown={(event) => { if (event.key === 'Enter') open() }}
+      >
+        {picking ? (
+          <span className={picked ? 'tick on' : 'tick'}>{picked ? <Icon name="check" size={14} /> : null}</span>
+        ) : (
+          <button
+            type="button"
+            className={memo.pinned ? 'memo-pin on' : 'memo-pin'}
+            aria-label={memo.pinned ? t('memo.unpin') : t('memo.pinned')}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => { event.stopPropagation(); onPin(memo.id, !memo.pinned) }}
+          >
+            <Icon name="pin" size={15} />
+          </button>
+        )}
+        <p className="memo-body">{preview || ' '}</p>
+        {memo.locked ? <span className="memo-lock-emoji">🔒</span> : null}
       </div>
+      <button type="button" className="memo-cap" onClick={open}>
+        <strong>{title}</strong>
+        <em>{caption(memo.updatedAt)}</em>
+      </button>
+    </div>
   )
 }
 
@@ -243,24 +351,33 @@ function sortMemos(memos: Memo[], mode: SortMode, locale: string): Memo[] {
   })
 }
 
-function groupMemos(memos: Memo[], mode: SortMode, locale: string): { key: string; label: string; memos: Memo[] }[] {
+function groupMemos(memos: Memo[], mode: SortMode, locale: string, t: Translate): { key: string; label: string; memos: Memo[] }[] {
   const today = todayISO()
-  const yesterday = isoDate(new Date(Date.now() - 86_400_000))
-  const weekEdge = isoDate(new Date(Date.now() - 7 * 86_400_000))
-  const buckets = [
-    { key: 'today', label: 'common.today', memos: [] as Memo[] },
-    { key: 'yesterday', label: 'common.yesterday', memos: [] as Memo[] },
-    { key: 'week', label: 'memo.past7', memos: [] as Memo[] },
-    { key: 'earlier', label: 'memo.earlier', memos: [] as Memo[] },
-  ]
-  memos.forEach((memo) => {
-    const day = memo.updatedAt.slice(0, 10)
-    if (day === today) buckets[0].memos.push(memo)
-    else if (day === yesterday) buckets[1].memos.push(memo)
-    else if (day >= weekEdge) buckets[2].memos.push(memo)
-    else buckets[3].memos.push(memo)
-  })
-  return buckets.filter((bucket) => bucket.memos.length).map((bucket) => ({ ...bucket, memos: sortMemos(bucket.memos, mode, locale) }))
+  const weekEdge = isoDate(addDays(parseISODate(today), -6))
+  const thisMonth = today.slice(0, 7)
+  const thisYear = today.slice(0, 4)
+  const groups = new Map<string, { label: string; memos: Memo[] }>()
+  const order: string[] = []
+  function push(key: string, label: string, memo: Memo) {
+    if (!groups.has(key)) {
+      groups.set(key, { label, memos: [] })
+      order.push(key)
+    }
+    groups.get(key)!.memos.push(memo)
+  }
+  ;[...memos]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .forEach((memo) => {
+      const day = memo.updatedAt.slice(0, 10)
+      if (day === today) push('today', t('common.today'), memo)
+      else if (day >= weekEdge) push('week', t('todo.week'), memo)
+      else if (day.slice(0, 7) === thisMonth) push('month', t('todo.month'), memo)
+      else if (day.slice(0, 4) === thisYear) {
+        const month = Number(day.slice(5, 7))
+        push(`m-${day.slice(0, 7)}`, locale.startsWith('en') ? new Date(Number(thisYear), month - 1, 1).toLocaleDateString('en', { month: 'long' }) : `${month}月`, memo)
+      } else push(`y-${day.slice(0, 4)}`, day.slice(0, 4), memo)
+    })
+  return order.map((key) => ({ key, label: groups.get(key)!.label, memos: sortMemos(groups.get(key)!.memos, mode, locale) }))
 }
 
 function toggle(list: string[], id: string): string[] {

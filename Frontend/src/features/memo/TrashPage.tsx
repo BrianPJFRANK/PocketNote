@@ -33,14 +33,13 @@ export function TrashPage() {
             const preview = memo.body.split('\n').find((line) => line.trim()) ?? ''
             return (
               <div key={memo.id} className="trash-item">
-                <div className="trash-item-head">
-                  <strong>{memo.title || t('memo.title')}</strong>
+                <strong className="trash-title">{memo.title || t('memo.title')}</strong>
+                {preview ? <p className="trash-preview">{preview}</p> : null}
+                <div className="trash-foot">
                   <span className={left <= 7 ? 'trash-days urgent' : 'trash-days'}>{t('memo.remaining', { count: left })}</span>
-                </div>
-                {preview ? <p>{preview}</p> : null}
-                <div className="trash-actions">
-                  <button type="button" className="btn ghost" onClick={() => restoreMemo(memo.id)}>{t('memo.restore')}</button>
-                  <button type="button" className="btn danger" onClick={() => setPending(memo.id)}>{t('common.clear')}</button>
+                  <span className="grow" />
+                  <button type="button" className="text-btn" onClick={() => restoreMemo(memo.id)}>{t('memo.restore')}</button>
+                  <button type="button" className="text-btn danger-text" onClick={() => setPending(memo.id)}>{t('common.clear')}</button>
                 </div>
               </div>
             )

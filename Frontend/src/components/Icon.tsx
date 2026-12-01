@@ -9,6 +9,7 @@ export type IconName =
   | 'plus'
   | 'calendar'
   | 'list'
+  | 'grid'
   | 'chart'
   | 'home'
   | 'pie'
@@ -22,6 +23,11 @@ export type IconName =
   | 'backspace'
   | 'filter'
   | 'gear'
+  | 'sort'
+  | 'select'
+  | 'eye'
+  | 'undo'
+  | 'redo'
 
 export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   return (
@@ -36,6 +42,7 @@ export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
       {name === 'plus' && <path d="M12 5v14M5 12h14" />}
       {name === 'calendar' && <path d="M7 3v3M17 3v3M4 8h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" />}
       {name === 'list' && <path d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01" />}
+      {name === 'grid' && <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />}
       {name === 'chart' && <path d="M4 19V5M4 19h16M8 16v-5M12 16V8M16 16v-3" />}
       {name === 'home' && <path d="M4 11.5L12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" />}
       {name === 'pie' && <path d="M12 3a9 9 0 1 0 9 9h-9zM12 3v9h9" />}
@@ -48,6 +55,11 @@ export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
       {name === 'mail' && <path d="M4 6h16v12H4zM4 7l8 6 8-6" />}
       {name === 'backspace' && <path d="M8 6h12v12H8L3 12zM10 10l6 6M16 10l-6 6" />}
       {name === 'filter' && <path d="M4 6h16l-6 7v5l-4 2v-7z" />}
+      {name === 'sort' && <path d="M7 4v13M7 17l-3 3M7 17l3 3M17 20V7M17 7l-3-3M17 7l3-3" />}
+      {name === 'select' && (<><circle cx="12" cy="12" r="8.5" /><path d="M8.5 12.5l2.5 2.5 4.5-5.5" /></>)}
+      {name === 'eye' && (<><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="2.5" /></>)}
+      {name === 'undo' && <path d="M8 8H3V3M3.5 8A8.5 8.5 0 1 1 4 15" />}
+      {name === 'redo' && <path d="M16 8h5V3M20.5 8A8.5 8.5 0 1 0 20 15" />}
       {name === 'gear' && (
         <>
           <circle cx="12" cy="12" r="3" />

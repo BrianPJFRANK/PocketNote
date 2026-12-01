@@ -92,8 +92,12 @@ export interface Memo {
   title: string
   body: string
   pinned: boolean
+  /** When true, opening the note requires the app-lock password. */
+  locked?: boolean
   categories: string[]
   tags: string[]
+  color?: string
+  fontSize?: number
   createdAt: string
   updatedAt: string
   deletedAt: string | null
