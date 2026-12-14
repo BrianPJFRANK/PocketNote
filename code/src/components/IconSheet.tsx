@@ -1,4 +1,4 @@
-import { useTranslation } from '../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import { ICON_CHOICES } from '../domain/icons.ts'
 import { BottomSheet, SheetHeader } from './Overlay.tsx'
 

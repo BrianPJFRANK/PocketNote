@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import type { LedgerFilter } from '../../lib/finance.ts'
 import { Icon } from '../../components/Icon.tsx'
 import { EmptyState, SearchField } from '../../components/Overlay.tsx'

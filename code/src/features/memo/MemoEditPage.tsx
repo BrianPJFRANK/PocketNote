@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import { Icon } from '../../components/Icon.tsx'
 import { Dialog, PopMenu } from '../../components/Overlay.tsx'
 import { formatStamp } from '../../lib/date.ts'
-import { sha256 } from '../../lib/hash.ts'
+import { UnlockDialog } from './UnlockDialog.tsx'
 import { useStore } from '../../store/useStore.ts'
 import { useUi } from '../../store/ui.ts'
 
@@ -212,31 +212,13 @@ export function MemoEditPage() {
       </Dialog>
       <UnlockDialog
         open={lockAsk}
+        title={t('memo.unlock')}
         hash={settings.passwordHash}
+        biometric={settings.biometricEnabled}
+        credentialId={settings.biometricCredentialId}
         onClose={() => setLockAsk(false)}
         onSuccess={() => { if (current) updateMemo(current.id, { locked: false }); setLockAsk(false) }}
       />
     </div>
-  )
-}
-
-function UnlockDialog({ open, hash, onClose, onSuccess }: { open: boolean; hash: string | null; onClose: () => void; onSuccess: () => void }) {
-  const { t } = useTranslation()
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  useEffect(() => {
-    setPassword('')
-    setError('')
-  }, [open])
-  async function verify() {
-    if ((await sha256(password)) === hash) onSuccess()
-    else setError(t('lock.wrong'))
-  }
-  return (
-    <Dialog open={open} title={t('memo.unlock')} body={t('memo.lockHint')} onClose={onClose} closeLabel={t('common.cancel')}>
-      <input className="field" type="password" value={password} placeholder={t('lock.password')} onChange={(event) => setPassword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void verify() }} />
-      {error ? <p className="field-error">{error}</p> : null}
-      <button type="button" className="btn primary wide" onClick={() => void verify()}>{t('lock.unlock')}</button>
-    </Dialog>
   )
 }

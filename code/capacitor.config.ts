@@ -21,6 +21,10 @@ const config: CapacitorConfig = {
       resize: 'body',
       resizeOnFullScreen: true,
     },
+    LocalNotifications: {
+      smallIcon: 'ic_stat_pocketnote',
+      iconColor: '#7C3AED',
+    },
   },
 }
 

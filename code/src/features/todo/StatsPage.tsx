@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import { Pie } from '../../components/Charts.tsx'
 import { MenuButton } from '../../components/Icon.tsx'
 import { Mascot } from '../../components/Mascot.tsx'

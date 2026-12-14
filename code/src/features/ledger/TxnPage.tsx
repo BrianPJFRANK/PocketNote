@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import type { Account, AccountType, Transaction } from '../../domain/types.ts'
 import { amountDisplay, amountFromNumber, backspaceAmount, currentAmount, emptyAmount, equalsAmount, pushDigit, pushOp, type Op } from '../../lib/amount.ts'
 import { deleteDraft, deleteDrafts, listDrafts, type CaptureDraft } from '../../data/repository.ts'

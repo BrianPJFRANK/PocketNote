@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
-import { useTranslation } from '../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import { addDays, daysInMonth, formatMonthTitle, isoDate, startOfWeek, weekdayNarrow } from '../lib/date.ts'
 import { Icon } from './Icon.tsx'
 

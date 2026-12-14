@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import type { Account, AccountType, FixedExpense } from '../../domain/types.ts'
 import { ACCOUNT_ICON } from '../../domain/icons.ts'
 import { CategoryIcon } from '../../components/CategoryIcon.tsx'

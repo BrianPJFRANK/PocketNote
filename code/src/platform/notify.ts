@@ -1,9 +1,13 @@
 import { Capacitor } from '@capacitor/core'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import type { Task } from '../domain/types.ts'
+import i18n from '../i18n/index.ts'
+
+const CHANNEL_ID = 'pocketnote-tasks'
 
 let timer = 0
 let queued: Task[] | null = null
+let channelReady = false
 
 export function rescheduleNotifications(tasks: Task[]): void {
   queued = tasks
@@ -20,11 +24,18 @@ async function applySchedule(tasks: Task[]): Promise<void> {
   const notifications = tasks.flatMap((task) => {
     const at = fireAt(task)
     if (!at) return []
+    const title = task.title.trim() || 'Pocket Note'
     return [
       {
         id: notificationId(task.id),
-        title: task.title || 'Pocket Note',
-        body: task.title || 'Pocket Note',
+        title: i18n.t('todo.notifyTitle'),
+        body: title,
+        channelId: CHANNEL_ID,
+        smallIcon: 'ic_stat_pocketnote',
+        largeIcon: 'ic_notify_large',
+        iconColor: '#7C3AED',
+        autoCancel: true,
+        isExactNotification: true,
         schedule: { at, allowWhileIdle: true },
         extra: { taskId: task.id },
       },
@@ -41,11 +52,25 @@ async function applySchedule(tasks: Task[]): Promise<void> {
       const asked = await LocalNotifications.requestPermissions()
       if (asked.display !== 'granted') return
     }
+    await ensureChannel()
     await LocalNotifications.cancelAll()
     await LocalNotifications.schedule({ notifications })
   } catch {
     /* a denied alarm permission still leaves the task on the list */
   }
+}
+
+async function ensureChannel(): Promise<void> {
+  if (channelReady) return
+  await LocalNotifications.createChannel({
+    id: CHANNEL_ID,
+    name: i18n.t('todo.notifyChannel'),
+    description: i18n.t('todo.notifyChannelBody'),
+    importance: 4,
+    visibility: 1,
+    vibration: true,
+  })
+  channelReady = true
 }
 
 function fireAt(task: Task): Date | null {

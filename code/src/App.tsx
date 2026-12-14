@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, type Location } from 'react-router-dom'
-import { useTranslation } from '../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import { OverlayContext } from './overlay.ts'
 import { Shell } from './components/Shell.tsx'
 import { Mascot } from './components/Mascot.tsx'
-import loadingArt from './assets/general_components/loading.jpeg'
+import loadingArt from './assets/general_components/loading.png'
 import { SessionContext } from './session.ts'
 import i18n from './i18n/index.ts'
 import { openApp } from './data/boot.ts'

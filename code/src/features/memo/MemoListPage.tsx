@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import type { Memo } from '../../domain/types.ts'
 import { Icon, MenuButton } from '../../components/Icon.tsx'
 import { Dialog, EmptyState, PopMenu, SearchField } from '../../components/Overlay.tsx'
 import { addDays, isoDate, parseISODate, todayISO } from '../../lib/date.ts'
-import { sha256 } from '../../lib/hash.ts'
+import { UnlockDialog } from './UnlockDialog.tsx'
 import { useFab } from '../../lib/useFab.ts'
 import { useStore } from '../../store/useStore.ts'
 import { useUi } from '../../store/ui.ts'
@@ -207,9 +207,12 @@ export function MemoListPage() {
           <button type="button" className="btn danger" onClick={() => { trashMemos(picked); setAskDelete(false); stopPicking() }}>{t('common.delete')}</button>
         </div>
       </Dialog>
-      <LockDialog
-        flow={lockFlow}
+      <UnlockDialog
+        open={!!lockFlow}
+        title={lockFlow?.mode === 'unlock' ? t('memo.unlock') : t('memo.lock')}
         hash={settings.passwordHash}
+        biometric={settings.biometricEnabled}
+        credentialId={settings.biometricCredentialId}
         onClose={() => setLockFlow(null)}
         onSuccess={() => {
           if (!lockFlow) return
@@ -222,35 +225,6 @@ export function MemoListPage() {
         }}
       />
     </div>
-  )
-}
-
-function LockDialog({ flow, hash, onClose, onSuccess }: { flow: { mode: 'open' | 'unlock'; ids: string[] } | null; hash: string | null; onClose: () => void; onSuccess: () => void }) {
-  const { t } = useTranslation()
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  useEffect(() => {
-    setPassword('')
-    setError('')
-  }, [flow])
-  async function verify() {
-    if ((await sha256(password)) === hash) onSuccess()
-    else setError(t('lock.wrong'))
-  }
-  return (
-    <Dialog open={!!flow} title={flow?.mode === 'unlock' ? t('memo.unlock') : t('memo.lock')} body={t('memo.lockHint')} onClose={onClose} closeLabel={t('common.cancel')}>
-      <input
-        className="field"
-        type="password"
-        value={password}
-        autoFocus
-        placeholder={t('lock.password')}
-        onChange={(event) => setPassword(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter') void verify() }}
-      />
-      {error ? <p className="field-error">{error}</p> : null}
-      <button type="button" className="btn primary wide" onClick={() => void verify()}>{t('lock.unlock')}</button>
-    </Dialog>
   )
 }
 

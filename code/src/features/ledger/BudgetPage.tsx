@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import { Calendar } from '../../components/Calendar.tsx'
 import { CategoryIcon } from '../../components/CategoryIcon.tsx'
 import { Icon } from '../../components/Icon.tsx'

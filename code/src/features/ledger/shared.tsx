@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import type { Location, NavigateFunction } from 'react-router-dom'
 import type { LedgerFilter } from '../../lib/finance.ts'
 import type { Period, Transaction } from '../../domain/types.ts'

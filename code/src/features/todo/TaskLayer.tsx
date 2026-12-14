@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { Capacitor } from '@capacitor/core'
+import { LocalNotifications } from '@capacitor/local-notifications'
+import { useTranslation } from "react-i18next"
 import type { Priority, ReminderKind, RepeatKind, Subtask, Task } from '../../domain/types.ts'
 import { CategoryIcon } from '../../components/CategoryIcon.tsx'
 import { Calendar } from '../../components/Calendar.tsx'
@@ -468,29 +470,48 @@ function TimeSheet({ open, value, onClose, onChange }: { open: boolean; value: s
 
 function ReminderSheet({ open, dueDate, value, onClose, onChange }: { open: boolean; dueDate: string | null; value: ReminderKind; onClose: () => void; onChange: (value: ReminderKind) => void }) {
   const { t } = useTranslation()
-  const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'denied' : Notification.permission))
-  const current = !dueDate ? t('todo.remindNeedDue') : value === 'none' ? t('todo.remindNone') : value === 'hour' ? t('todo.remindHour') : value === 'day' ? t('todo.remindDay') : t('todo.remindOnTime')
+  const [perm, setPerm] = useState<'granted' | 'denied' | 'prompt'>('granted')
+  const [exact, setExact] = useState(true)
   const options: ReminderKind[] = ['none', 'onTime', 'hour', 'day']
+  const labelFor = (item: ReminderKind) => item === 'none' ? t('todo.remindNone') : item === 'hour' ? t('todo.remindHour') : item === 'day' ? t('todo.remindDay') : t('todo.remindOnTime')
+  useEffect(() => {
+    if (!open || !Capacitor.isNativePlatform()) return
+    void LocalNotifications.checkPermissions().then((status) => {
+      setPerm(status.display === 'granted' ? 'granted' : status.display === 'denied' ? 'denied' : 'prompt')
+    })
+    void LocalNotifications.checkExactNotificationSetting()
+      .then((status) => setExact(status.exact_alarm === 'granted'))
+      .catch(() => setExact(true))
+  }, [open])
   return (
     <BottomSheet open={open} onClose={onClose} closeLabel={t('common.close')}>
-      <SheetHeader title={current} onClose={onClose} closeLabel={t('common.close')} />
+      <SheetHeader title={t('todo.reminder')} onClose={onClose} closeLabel={t('common.close')} />
       <div className="sheet-body stack">
         {dueDate ? options.map((item) => (
-          <button key={item} type="button" className={value === item ? 'row-btn on' : 'row-btn'} onClick={() => onChange(item)}>
-            <span>{item === 'none' ? t('todo.remindNone') : item === 'hour' ? t('todo.remindHour') : item === 'day' ? t('todo.remindDay') : t('todo.remindOnTime')}</span>
+          <button key={item} type="button" className={value === item ? 'row-btn on' : 'row-btn'} onClick={() => { onChange(item); onClose() }}>
+            <span>{labelFor(item)}</span>
+            {value === item ? <Icon name="check" size={18} /> : null}
           </button>
         )) : <p className="muted">{t('todo.remindNeedDue')}</p>}
-        {perm === 'denied' ? <p className="muted">{t('todo.noPermission')}</p> : null}
-        {perm === 'default' ? (
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => {
-              void Notification.requestPermission().then((next) => setPerm(next))
-            }}
-          >
-            {t('todo.allowNotify')}
-          </button>
+        {Capacitor.isNativePlatform() && perm !== 'granted' ? (
+          <>
+            <p className="muted">{t('todo.noPermission')}</p>
+            {perm === 'prompt' ? (
+              <button type="button" className="btn ghost" onClick={() => {
+                void LocalNotifications.requestPermissions().then((status) => {
+                  setPerm(status.display === 'granted' ? 'granted' : 'denied')
+                })
+              }}>{t('todo.allowNotify')}</button>
+            ) : null}
+          </>
+        ) : null}
+        {Capacitor.isNativePlatform() && perm === 'granted' && !exact ? (
+          <>
+            <p className="muted">{t('todo.exactAlarmBody')}</p>
+            <button type="button" className="btn ghost" onClick={() => {
+              void LocalNotifications.changeExactNotificationSetting().then((status) => setExact(status.exact_alarm === 'granted'))
+            }}>{t('todo.exactAlarm')}</button>
+          </>
         ) : null}
       </div>
     </BottomSheet>

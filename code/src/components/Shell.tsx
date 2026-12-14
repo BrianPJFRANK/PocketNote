@@ -1,10 +1,10 @@
 import { useEffect } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { useTranslation } from '../../node_modules/react-i18next/index'
-import { Mascot } from './Mascot.tsx'
+import { useTranslation } from "react-i18next"
 import { Icon, type IconName } from './Icon.tsx'
 import { useUi } from '../store/ui.ts'
 import addButton from '../assets/general_components/addButton.png'
+import appIcon from '../assets/general_components/AppIcon.jpeg'
 
 export function Shell() {
   const { t } = useTranslation()
@@ -46,7 +46,7 @@ export function Shell() {
           <button type="button" className="sheet-backdrop" aria-label={t('common.close')} onClick={() => setDrawer(false)} />
           <aside className="drawer-panel">
             <div className="drawer-brand">
-              <Mascot pose="bust" size="sm" />
+              <img className="brand-mark" src={appIcon} alt="" />
               <strong>Pocket Note</strong>
             </div>
             <div className="drawer-list">

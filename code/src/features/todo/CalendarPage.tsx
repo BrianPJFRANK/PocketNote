@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import { Calendar } from '../../components/Calendar.tsx'
 import { EmptyState, PopMenu } from '../../components/Overlay.tsx'
 import { MenuButton } from '../../components/Icon.tsx'

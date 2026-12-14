@@ -1,5 +1,5 @@
 import i18n from 'i18next'
-import { initReactI18next } from '../../node_modules/react-i18next/index'
+import { initReactI18next } from "react-i18next"
 import { detectLocale } from './detect.ts'
 import { en } from './en.ts'
 import { zhCN } from './zh-CN.ts'

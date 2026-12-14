@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import type { Transaction } from '../../domain/types.ts'
 import type { LedgerFilter } from '../../lib/finance.ts'
 import { CategoryIcon } from '../../components/CategoryIcon.tsx'

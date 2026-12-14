@@ -1,9 +1,9 @@
 import { useContext, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import type { Locale, ModuleId } from '../../domain/types.ts'
 import { Icon } from '../../components/Icon.tsx'
-import { Mascot } from '../../components/Mascot.tsx'
+import appIcon from '../../assets/general_components/AppIcon.jpeg'
 import { BottomSheet, Dialog, SheetHeader } from '../../components/Overlay.tsx'
 import { Switch } from '../../components/Icon.tsx'
 import { biometricAvailable, registerBiometric } from '../../lib/biometric.ts'
@@ -46,12 +46,14 @@ export function SettingsPage() {
   const categories = useStore((state) => state.categories)
   const accounts = useStore((state) => state.accounts)
   const showToast = useUi((state) => state.showToast)
-  const blink = useUi((state) => state.blink)
   const flashBlink = useUi((state) => state.flashBlink)
   const [sheet, setSheet] = useState<'lang' | 'home' | 'backup' | 'signin' | null>(null)
   const [lockMode, setLockMode] = useState<'enable' | 'disable' | 'change' | null>(null)
   const [bioOk, setBioOk] = useState(true)
   const [backupPhase, setBackupPhase] = useState<'ask' | 'run' | 'done' | null>(null)
+  const [restorePhase, setRestorePhase] = useState<'ask' | 'run' | 'done' | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
+  const [restoredModule, setRestoredModule] = useState<ModuleId | null>(null)
   const [restoreId, setRestoreId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [afterLogin, setAfterLogin] = useState<'backup' | 'restore' | null>(null)
@@ -131,19 +133,29 @@ export function SettingsPage() {
     if (!restoreId) return
     setBusy(true)
     setNotice('')
+    setRestorePhase('run')
     try {
       const snapshot = await downloadBackup(restoreId)
       const restored = await restoreSnapshot(snapshot)
-      setRestoreId(null)
-      setSheet(null)
       session?.unlock()
       flashBlink()
-      navigate(modulePath(restored.defaultModule), { replace: true })
+      setRestoredModule(restored.defaultModule)
+      setRestorePhase('done')
     } catch (error) {
+      setRestorePhase(null)
       setNotice(error instanceof GoogleError && error.code === 'missing-client' ? t('settings.googleMissing') : t('settings.restoreFailed'))
     } finally {
       setBusy(false)
     }
+  }
+
+  function finishRestore() {
+    const next = restoredModule
+    setRestorePhase(null)
+    setRestoreId(null)
+    setRestoredModule(null)
+    setSheet(null)
+    if (next) navigate(modulePath(next), { replace: true })
   }
 
   function tables(): ExportTable[] {
@@ -188,7 +200,7 @@ export function SettingsPage() {
         <strong className="head-title">{t('settings.title')}</strong>
         <span className="icon-spacer" />
       </div>
-      <div className="settings-mascot"><Mascot pose={blink ? 'blink' : 'bust'} size="sm" /></div>
+      <div className="settings-mascot"><img className="brand-mark" src={appIcon} alt="" /></div>
       <section className="card">
         <button type="button" className="row-btn" onClick={() => setSheet('lang')}><span>{t('settings.language')}</span><em>{t(`lang.${settings.locale}`)} ›</em></button>
       </section>
@@ -245,10 +257,13 @@ export function SettingsPage() {
             type="button"
             className="text-btn left"
             onClick={() => {
-              void signOutGoogle().then(() => {
-                setGoogleEmail(null)
-                setMailboxEmail(null)
-              })
+              setSigningOut(true)
+              void signOutGoogle()
+                .then(() => {
+                  setGoogleEmail(null)
+                  setMailboxEmail(null)
+                })
+                .finally(() => setSigningOut(false))
             }}
           >
             {t('settings.signOut')}
@@ -294,7 +309,7 @@ export function SettingsPage() {
         <SheetHeader title={t('settings.pickBackup')} onClose={() => setSheet(null)} closeLabel={t('common.close')} />
         <div className="sheet-body">
           {remote.map((item) => (
-            <button key={item.id} type="button" className="row-btn" onClick={() => setRestoreId(item.id)}>
+            <button key={item.id} type="button" className="row-btn" onClick={() => { setRestoreId(item.id); setRestorePhase('ask') }}>
               <span>{formatStamp(item.createdAt, i18n.language)}</span>
             </button>
           ))}
@@ -325,11 +340,33 @@ export function SettingsPage() {
           </>
         ) : null}
       </Dialog>
-      <Dialog open={!!restoreId} title={t('settings.restore')} body={t('settings.restoreAsk')} onClose={() => setRestoreId(null)} closeLabel={t('common.cancel')}>
-        <div className="quick-row">
-          <button type="button" className="btn ghost" onClick={() => setRestoreId(null)}>{t('common.cancel')}</button>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void confirmRestore()}>{t('common.confirm')}</button>
-        </div>
+      <Dialog
+        open={restorePhase !== null}
+        title={restorePhase === 'done' ? t('settings.restoreDone') : t('settings.restore')}
+        body={restorePhase === 'run' ? t('settings.restoreWorking') : restorePhase === 'ask' ? t('settings.restoreAsk') : undefined}
+        onClose={restorePhase === 'ask' ? () => { setRestorePhase(null); setRestoreId(null) } : undefined}
+        closeLabel={t('common.cancel')}
+      >
+        {restorePhase === 'ask' ? (
+          <div className="quick-row">
+            <button type="button" className="btn ghost" onClick={() => { setRestorePhase(null); setRestoreId(null) }}>{t('common.cancel')}</button>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => void confirmRestore()}>{t('common.confirm')}</button>
+          </div>
+        ) : null}
+        {restorePhase === 'run' ? <div className="spin" role="status" aria-label={t('settings.restoreWorking')} /> : null}
+        {restorePhase === 'done' ? (
+          <>
+            <div className="backup-ok" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="48" height="48">
+                <path d="M5 12.5 10 17.5 19 7" fill="none" stroke="white" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
+            <button type="button" className="btn primary block" onClick={finishRestore}>{t('common.confirm')}</button>
+          </>
+        ) : null}
+      </Dialog>
+      <Dialog open={signingOut} title={t('settings.signOut')} body={t('settings.signingOut')} closeLabel={t('settings.signOut')}>
+        <div className="spin" role="status" aria-label={t('settings.signingOut')} />
       </Dialog>
       <PasswordSheet mode={lockMode} onClose={() => setLockMode(null)} onEnable={enableLock} onDisable={disableLock} onChange={setPasswordHash} hash={settings.passwordHash} />
     </div>

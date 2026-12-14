@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from '../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import type { Category, CategoryKind } from '../domain/types.ts'
 import { ICON_CHOICES } from '../domain/icons.ts'
 import { displayName } from '../lib/label.ts'

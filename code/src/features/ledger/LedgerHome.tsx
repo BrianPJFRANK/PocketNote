@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useTranslation } from '../../../node_modules/react-i18next/index'
+import { useTranslation } from "react-i18next"
 import { MenuButton } from '../../components/Icon.tsx'
 import { EmptyState } from '../../components/Overlay.tsx'
 import incomeArt from '../../assets/categories/txn_categories/txn_income.png'
